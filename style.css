@@ -17,9 +17,9 @@ body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--antraciet); color: #fff; }
 .merk { display: flex; align-items: center; gap: 10px; flex: 1; }
-.logo { width: 36px; height: 36px; border-radius: 9px; background: linear-gradient(135deg, #f89e2c, var(--oranje-d)); display: grid; place-items: center; font-weight: 800; font-size: 21px; }
+.logo { height: 32px; width: auto; display: block; flex: none; }
 .merk .naam { display: block; font-weight: 700; line-height: 1.1; }
-.merk .wat { display: block; font-size: 13px; color: #c7ccd1; }
+.merk .wat { display: block; font-size: 13px; color: #c7ccd1; margin-left: auto; padding-left: 8px; border-left: 1px solid #4a5056; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .terug { background: none; border: 0; color: #fff; font-size: 34px; line-height: 1; padding: 0 6px 4px 0; }
 .tekstknop { background: none; border: 0; color: inherit; font: inherit; font-size: 15px; text-decoration: underline; padding: 6px; }
 .top .tekstknop { color: #c7ccd1; }
