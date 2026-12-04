@@ -1,0 +1,133 @@
+/* Testversie zonder Google-koppeling: verzonnen werkorders en artikelen, alles blijft op de telefoon. */
+(function () {
+  'use strict';
+  if ((window.BUITENHUIS_CONFIG || {}).endpoint) return;
+
+  const MW = [
+    { naam: 'Joas', pin: '1234', bus: 'Bus Joas', rol: 'monteur' },
+    { naam: 'Nathan', pin: '9999', bus: '', rol: 'beheer' },
+  ];
+  const WO = [
+    { id: '1', nr: 'W-09001', titel: 'Onderhoud cv-ketel', klant: 'Voorbeeldpark', adres: 'Kavel 12', plaats: 'Apeldoorn', mensen: 'Joas', start: '2026-12-04', status: '9' },
+    { id: '2', nr: 'W-09002', titel: 'Lekkage waterleiding chalet', klant: 'Testcamping', adres: 'Plaats 48', plaats: 'Epe', mensen: 'Joas', start: '2026-12-04', status: '9' },
+    { id: '3', nr: 'W-09003', titel: 'Gasaansluiting nieuwe stacaravan', klant: 'Voorbeeldpark', adres: 'Kavel 7', plaats: 'Apeldoorn', mensen: 'Bert', start: '2026-12-05', status: '9' },
+  ];
+  const ART = [
+    ['101', 'WK-1001', 'Knelkoppeling recht 15 mm messing', 'st', 'knel'],
+    ['102', 'WK-1002', 'Knelkoppeling recht 22 mm messing', 'st', 'knel'],
+    ['103', 'WK-1003', 'Knelbocht 90 graden 15 mm', 'st', 'knie bocht'],
+    ['104', 'WK-1004', 'Koperbuis 15 mm lengte 5 meter', 'st', 'koper buis'],
+    ['105', 'WK-1005', 'Gasslang 1/2" 1 meter', 'st', 'slang gas'],
+    ['106', 'WK-1006', 'Kogelkraan 1/2" binnen-buiten', 'st', 'kraan'],
+    ['107', 'WK-1007', 'Teflontape 12 mm', 'rol', 'tape teflon'],
+    ['108', 'VT025', 'Remeha Tzerra Ace matic serviceset A', 'st', 'service set'],
+    ['109', 'WK-1009', 'Flexibele slang 3/8" 50 cm', 'st', 'flexslang'],
+    ['110', 'WK-1010', 'Pakking 1/2" fiber', 'st', 'ring'],
+  ].map((a) => ({ id: a[0], code: a[1], oms: a[2], eenheid: a[3], extra: a[4] }));
+  const voorraad = [
+    { locatie: 'Bus Joas', id: '101', aantal: 12, min: 6 },
+    { locatie: 'Bus Joas', id: '103', aantal: 8, min: 4 },
+    { locatie: 'Bus Joas', id: '104', aantal: 3, min: 2 },
+    { locatie: 'Bus Joas', id: '107', aantal: 2, min: 2 },
+    { locatie: 'Loods', id: '101', aantal: 80, min: 20 },
+    { locatie: 'Loods', id: '104', aantal: 25, min: 10 },
+  ];
+  const boekingen = [];
+  const perId = {};
+  ART.forEach((a) => { perId[a.id] = a; });
+
+  const GET = { een: 1, één: 1, twee: 2, drie: 3, vier: 4, vijf: 5, zes: 6, zeven: 7, acht: 8, negen: 9, tien: 10, paar: 2, half: 0.5 };
+  const woorden = (s) => String(s).toLowerCase().replace(/(\d)\s*(mm|mil|millimeter)\b/g, '$1mm').replace(/[^a-z0-9à-ÿ\/"]+/g, ' ').split(' ').filter((w) => w.length > 1 || /\d/.test(w));
+  function zoekArt(deel, inBus) {
+    const ww = woorden(deel);
+    let best = null;
+    ART.forEach((a) => {
+      const doel = woorden(a.oms + ' ' + a.code + ' ' + a.extra);
+      let hit = 0;
+      ww.forEach((w) => { if (doel.indexOf(w) >= 0) hit += 1; else if (doel.some((d) => (w.length > 3 || /^\d/.test(w)) && (d.indexOf(w) === 0 || (d.length > 3 && w.indexOf(d) === 0)))) hit += 0.6; });
+      let s = ww.length ? hit / ww.length : 0;
+      if (inBus[a.id]) s += 0.15;
+      if (s > 0.34 && (!best || s > best.s)) best = { a: a, s: s };
+    });
+    return best;
+  }
+  function wie(sleutel) { return MW.find((m) => m.naam === sleutel); }
+  function vr(m) {
+    return voorraad.filter((v) => !m || v.locatie === m.bus).map((v) => ({ locatie: v.locatie, id: v.id, code: perId[v.id].code, oms: perId[v.id].oms, aantal: v.aantal, min: v.min }));
+  }
+  function wijzig(loc, id, d) {
+    let v = voorraad.find((x) => x.locatie === loc && x.id === id);
+    if (!v) { v = { locatie: loc, id: id, aantal: 0, min: 0 }; voorraad.push(v); }
+    v.aantal = Math.round((v.aantal + d) * 100) / 100;
+    return v;
+  }
+  function data(m) {
+    const kantoor = m.rol !== 'monteur';
+    return {
+      ok: true, naam: m.naam, bus: m.bus, rol: m.rol, kantoor: kantoor, sleutel: m.naam, ai: false,
+      werkorders: WO.map((w) => Object.assign({ mijn: w.mensen.toLowerCase().indexOf(m.naam.toLowerCase()) >= 0 }, w)),
+      mijnBus: vr(m.bus ? m : { bus: '-' }),
+      laag: vr(kantoor ? null : m).filter((v) => v.min > 0 && v.aantal < v.min),
+      locaties: kantoor ? ['Loods', 'Bus Joas', 'Bus Bert'] : [],
+      boekingen: boekingen.filter((b) => kantoor || b.wie === m.naam).slice().reverse(),
+    };
+  }
+  const wacht = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  window.DEMO_API = async function (req) {
+    await wacht(250);
+    if (!req.sleutel) {
+      const m = MW.find((x) => x.naam.toLowerCase() === String(req.naam || '').toLowerCase());
+      return m && m.pin === req.pin ? data(m) : { ok: false, fout: 'Naam of pincode klopt niet.' };
+    }
+    const m = wie(req.sleutel);
+    if (!m) return { ok: false, opnieuw: true, fout: 'Log opnieuw in.' };
+    if (req.actie === 'interpreteer') {
+      const inBus = {};
+      voorraad.forEach((v) => { if (v.locatie === m.bus) inBus[v.id] = true; });
+      const delen = String(req.tekst).toLowerCase().replace(/werkorder\s*\w*\d+/g, ' ').split(/,|\ben\b|\bplus\b|\./).map((s) => s.trim()).filter(Boolean);
+      return { ok: true, bron: 'zoeken', regels: delen.map((deel) => {
+        let aantal = 1;
+        const x = deel.match(/^(\d+(?:[.,]\d+)?)\s*(x|keer|stuks?|meter|m)?\b/) || deel.match(/^(\S+)/);
+        if (x) {
+          const g = x[1].replace(',', '.');
+          if (!isNaN(Number(g))) { aantal = Number(g); deel = deel.slice(x[0].length); } else if (GET[g] !== undefined) { aantal = GET[g]; deel = deel.slice(x[0].length); }
+        }
+        const b = zoekArt(deel, inBus);
+        return b ? { id: b.a.id, code: b.a.code, oms: b.a.oms, eenheid: b.a.eenheid, aantal: aantal, zeker: b.s > 0.6 ? 'hoog' : 'laag', gezegd: deel.trim() }
+          : { id: '', code: '', oms: '', eenheid: '', aantal: aantal, zeker: 'laag', gezegd: deel.trim() };
+      }) };
+    }
+    if (req.actie === 'zoek') {
+      const ww = woorden(req.q);
+      return { ok: true, artikelen: ART.map((a) => ({ a: a, s: ww.filter((w) => (a.oms + ' ' + a.code + ' ' + a.extra).toLowerCase().indexOf(w) >= 0).length })).filter((x) => x.s).sort((p, q) => q.s - p.s).map((x) => x.a) };
+    }
+    if (req.actie === 'boek') {
+      const w = WO.find((x) => x.id === req.werkorder);
+      req.regels.forEach((r) => {
+        boekingen.push({ id: String(Date.now()) + Math.random(), tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, wo: w.nr, code: r.code, oms: r.oms, aantal: r.aantal, status: 'nieuw', bus: m.bus, mat: r.id });
+        if (m.bus) wijzig(m.bus, r.id, -r.aantal);
+      });
+      return Object.assign(data(m), { melding: req.regels.length + (req.regels.length === 1 ? ' regel' : ' regels') + ' geboekt op ' + w.nr });
+    }
+    if (req.actie === 'herstel') {
+      const b = boekingen.find((x) => x.id === req.id);
+      if (!b || b.status !== 'nieuw') return { ok: false, fout: 'Kan niet meer.' };
+      b.status = 'geannuleerd';
+      if (b.bus) wijzig(b.bus, b.mat, b.aantal);
+      return Object.assign(data(m), { melding: 'Boeking geannuleerd' });
+    }
+    if (req.actie === 'overboeken') {
+      if (req.van !== 'Inkoop') wijzig(req.van, req.id, -req.aantal);
+      wijzig(req.naar, req.id, req.aantal);
+      return Object.assign(data(m), { melding: req.aantal + 'x ' + perId[req.id].oms + ' naar ' + req.naar });
+    }
+    if (req.actie === 'tellen') {
+      const v = wijzig(req.locatie, req.id, 0);
+      v.aantal = req.aantal;
+      if (req.minimum !== '') v.min = req.minimum;
+      return Object.assign(data(m), { melding: perId[req.id].oms + ': ' + req.aantal + ' in ' + req.locatie });
+    }
+    return data(m);
+  };
+})();

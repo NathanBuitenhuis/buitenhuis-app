@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Buitenhuis app</title>
+  <meta name="theme-color" content="#24282c">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Buitenhuis">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <button id="knopTerug" class="terug" hidden aria-label="Terug">‹</button>
+    <div class="merk"><span class="logo">B</span><div><span class="naam">Buitenhuis</span><span class="wat" id="kopWat">Materiaal</span></div></div>
+    <button id="knopUit" class="tekstknop" hidden>Uitloggen</button>
+  </header>
+
+  <!-- Inloggen -->
+  <main id="schermLogin" class="scherm" hidden>
+    <h1>Inloggen</h1>
+    <p class="uitleg">Log één keer in met je naam en pincode. Daarna blijf je ingelogd.</p>
+    <label>Naam<input id="inNaam" autocomplete="username" autocapitalize="words"></label>
+    <label>Pincode<input id="inPin" inputmode="numeric" type="password" autocomplete="current-password" maxlength="6"></label>
+    <button id="knopLogin" class="hoofdknop">Inloggen</button>
+    <p id="loginFout" class="fout" hidden></p>
+    <p id="demoTip" class="tip" hidden>Testversie: log in als <b>Joas</b>, pincode <b>1234</b> (of <b>Nathan</b> / <b>9999</b> voor kantoor).</p>
+  </main>
+
+  <!-- Werkorders -->
+  <main id="schermLijst" class="scherm" hidden>
+    <div class="hallo"><span id="hallo"></span><span id="busNaam" class="chip"></span></div>
+    <input id="zoekWo" class="zoek" type="search" placeholder="Zoek werkorder, klant of park">
+    <h2 id="kopMijn">Mijn werkorders</h2>
+    <div id="lijstMijn" class="kaarten"></div>
+    <h2 id="kopAndere">Andere open werkorders</h2>
+    <div id="lijstAndere" class="kaarten"></div>
+  </main>
+
+  <!-- Werkorder: inspreken -->
+  <main id="schermWo" class="scherm" hidden>
+    <div class="wokop"><div id="woNr" class="wonr"></div><div id="woTitel" class="wotitel"></div><div id="woAdres" class="klein"></div></div>
+
+    <div id="stapSpreek">
+      <button id="knopMic" class="mic" aria-label="Inspreken"><span class="micicoon">🎤</span><span id="micTekst">Druk en zeg wat je gebruikt hebt</span></button>
+      <p class="tip" id="micTip">Bijvoorbeeld: "twee knelkoppelingen 15 millimeter en één meter koperbuis 15".</p>
+      <textarea id="tekst" rows="3" placeholder="Of typ / dicteer hier (microfoon op je toetsenbord)"></textarea>
+      <button id="knopVerwerk" class="hoofdknop">Verder</button>
+    </div>
+
+    <div id="stapControle" hidden>
+      <h2>Klopt dit?</h2>
+      <div id="regels"></div>
+      <button id="knopExtra" class="tweede">+ Artikel toevoegen</button>
+      <button id="knopBoek" class="hoofdknop groen">Boeken op werkorder</button>
+      <button id="knopOpnieuw" class="tekstknop midden">Opnieuw inspreken</button>
+    </div>
+    <p id="woMelding" class="melding" hidden></p>
+  </main>
+
+  <!-- Mijn bus -->
+  <main id="schermBus" class="scherm" hidden>
+    <h1 id="busKop">Mijn bus</h1>
+    <div id="busLaag"></div>
+    <div id="busLijst" class="tabel"></div>
+  </main>
+
+  <!-- Geboekt -->
+  <main id="schermGeboekt" class="scherm" hidden>
+    <h1>Geboekt</h1>
+    <p class="uitleg">Zolang een regel op "wacht" staat, kun je hem nog annuleren. Daarna staat hij in Bouwmakers.</p>
+    <div id="geboektLijst"></div>
+  </main>
+
+  <!-- Voorraad (kantoor) -->
+  <main id="schermVoorraad" class="scherm" hidden>
+    <h1>Voorraad</h1>
+    <div id="vrLaag"></div>
+    <h2>Overboeken of inkoop</h2>
+    <div class="formulier">
+      <label>Artikel<input id="vrArtZoek" placeholder="Zoek artikel"></label>
+      <div id="vrArtKeuze" class="keuzes"></div>
+      <div class="rij2">
+        <label>Van<select id="vrVan"></select></label>
+        <label>Naar<select id="vrNaar"></select></label>
+      </div>
+      <label>Aantal<input id="vrAantal" inputmode="decimal"></label>
+      <button id="knopOverboek" class="hoofdknop">Overboeken</button>
+    </div>
+    <h2>Tellen (nulstand)</h2>
+    <div class="formulier">
+      <label>Locatie<select id="tlLoc"></select></label>
+      <label>Artikel<input id="tlArtZoek" placeholder="Zoek artikel"></label>
+      <div id="tlArtKeuze" class="keuzes"></div>
+      <div class="rij2">
+        <label>Geteld<input id="tlAantal" inputmode="decimal"></label>
+        <label>Minimum<input id="tlMin" inputmode="decimal" placeholder="optioneel"></label>
+      </div>
+      <button id="knopTel" class="hoofdknop">Telling opslaan</button>
+    </div>
+  </main>
+
+  <!-- Artikel kiezen (venster) -->
+  <div id="venster" class="venster" hidden>
+    <div class="vensterbinnen">
+      <div class="vensterkop"><b>Artikel kiezen</b><button id="vensterDicht" class="tekstknop">Sluiten</button></div>
+      <input id="vensterZoek" class="zoek" type="search" placeholder="Zoek op naam of code">
+      <div id="vensterLijst" class="keuzes"></div>
+    </div>
+  </div>
+
+  <nav id="tabs" class="tabs" hidden>
+    <button data-tab="Lijst" class="actief"><span>📋</span>Werkorders</button>
+    <button data-tab="Bus"><span>🚐</span>Mijn bus</button>
+    <button data-tab="Geboekt"><span>✔</span>Geboekt</button>
+    <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
+  </nav>
+
+  <div id="laden" class="laden" hidden><div class="spinner"></div></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="demo.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
