@@ -428,7 +428,7 @@
   /* ---------- geboekt ---------- */
   function tekenGeboekt() {
     $('bonLijst').innerHTML = (data.werkbonnen || []).map((b) => '<div class="boeking"><div class="info"><b>' + esc(b.nr) + ' · ' + esc(b.klant) + '</b><div class="klein">' + esc(b.tijd) + ' · ' + esc(urenTekst(b.uren)) + (data.kantoor ? ' · ' + esc(b.wie) : '') + (b.klaar === 'nee' ? ' · <b>moet terug</b>' : '') + '</div></div>' +
-      (b.pdf ? '<a class="status geboekt" href="' + esc(b.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '<span class="status nieuw">verstuurd</span>') + '</div>').join('') ||
+      (b.status === 'in Bouwmakers' ? '<span class="status geboekt">in Bouwmakers</span> ' : '') + (b.pdf ? '<a class="status geboekt" href="' + esc(b.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '<span class="status nieuw">verstuurd</span>') + '</div>').join('') ||
       '<div class="leeg">Nog geen werkbonnen verstuurd.</div>';
     const naamStatus = { nieuw: 'wacht', geboekt: 'in Bouwmakers', fout: 'fout', geannuleerd: 'geannuleerd' };
     $('geboektLijst').innerHTML = data.boekingen.map((b) => '<div class="boeking"><div class="info"><b>' + getal(b.aantal) + '× ' + esc(b.oms) + '</b><div class="klein">' + esc(b.wo) + ' · ' + esc(b.tijd) + (data.kantoor ? ' · ' + esc(b.wie) : '') + '</div></div>' +
