@@ -145,7 +145,7 @@
     $('begin').value = (c && c.begin) || plan.begin || '';
     $('naamKlant').value = (c && c.naamKlant) || '';
     regels = (c && c.regels) || [];
-    $('tekst').value = ''; $('matPaneel').hidden = true; $('werkTip').hidden = true;
+    $('tekst').value = ''; $('matPaneel').hidden = true; $('werkTip').hidden = true; eigenTekst = ''; $('knopOrigineel').hidden = true;
     $('woMelding').hidden = true;
     tekenUren(); tekenRegels(); tekenFotos(); tekenKlaar();
     toon('Wo');
@@ -236,14 +236,21 @@
   }
 
   /* ---------- spraak ---------- */
+  // Telefoons stoppen de spraakherkenning vaak na een korte stilte, en Android herhaalt soms
+  // woorden bij "continuous". Daarom: korte sessies die vanzelf opnieuw starten tot de monteur
+  // op Stop tikt, en alleen definitieve stukken tekst bewaren.
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let herkenner = null;
-  let luistert = false;
+  let luistert = false;   // knop staat op "Stop"
+  let wilLuisteren = false;
   let basis = '';
+  let gezegd = '';        // definitieve tekst van deze inspreekbeurt
+  let leegAchterElkaar = 0;
+  let gestartOm = 0;
 
   let micDoel = null;     // { vak, tip, knop, scheiding, klaar }
   function startLuisteren(doel) {
-    if (luistert) { stopLuisteren(); return; }
+    if (luistert || wilLuisteren) { stopLuisteren(); return; }
     micDoel = doel;
     if (!SR) {
       $(doel.tip).hidden = false;
@@ -251,29 +258,111 @@
       $(doel.vak).focus();
       return;
     }
+    const al = $(doel.vak).value.trim();
+    basis = !al ? '' : /[.!?,;:]$/.test(al) ? al + ' ' : al + doel.scheiding;
+    gezegd = '';
+    leegAchterElkaar = 0;
+    wilLuisteren = true;
+    $(doel.tip).hidden = false;
+    $(doel.tip).textContent = 'Praat maar, ik luister. Tik op Stop als je klaar bent.';
+    zetMic(true);
+    sessie();
+  }
+
+  function sessie() {
+    const doel = micDoel;
+    let kreegIets = false;
     herkenner = new SR();
     herkenner.lang = 'nl-NL';
     herkenner.interimResults = true;
-    herkenner.continuous = true;
-    basis = $(doel.vak).value ? $(doel.vak).value.trim() + doel.scheiding : '';
+    herkenner.continuous = false;
+    herkenner.maxAlternatives = 1;
     herkenner.onresult = (e) => {
-      let t = '';
-      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-      $(doel.vak).value = basis + t.trim();
+      let tussen = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript.trim();
+        if (!t) continue;
+        kreegIets = true;
+        if (e.results[i].isFinal) gezegd = (gezegd + ' ' + t).trim();
+        else tussen += ' ' + t;
+      }
+      $(doel.vak).value = basis + (gezegd + tussen).trim();
     };
     herkenner.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { $(doel.tip).hidden = false; $(doel.tip).textContent = 'Geef de app toestemming voor de microfoon, of gebruik de microfoon op je toetsenbord.'; }
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
+        wilLuisteren = false;
+        $(doel.tip).hidden = false;
+        $(doel.tip).textContent = 'Geef de app toestemming voor de microfoon (instellingen van je telefoon), of gebruik de microfoon op je toetsenbord.';
+      } else if (e.error === 'network') {
+        wilLuisteren = false;
+        $(doel.tip).hidden = false;
+        $(doel.tip).textContent = 'Geen internet voor spraak. Typ het, of gebruik de microfoon op je toetsenbord.';
+      }
     };
-    herkenner.onend = () => { zetMic(false); bewaarConcept(); if (doel.klaar) doel.klaar(); };
-    try { herkenner.start(); zetMic(true); } catch (e) { zetMic(false); }
+    herkenner.onend = () => {
+      $(doel.vak).value = basis + gezegd;
+      // Snel achter elkaar stoppen zonder iets te horen: niet eindeloos herstarten.
+      if (!kreegIets && Date.now() - gestartOm < 1500) leegAchterElkaar += 1; else if (kreegIets) leegAchterElkaar = 0;
+      if (wilLuisteren && leegAchterElkaar < 4) {
+        try { sessie(); return; } catch (err) { /* stoppen */ }
+      }
+      klaarMetLuisteren(doel);
+    };
+    gestartOm = Date.now();
+    try { herkenner.start(); } catch (e) { klaarMetLuisteren(doel); }
   }
-  function stopLuisteren() { if (herkenner && luistert) try { herkenner.stop(); } catch (e) { /* niets */ } }
+
+  function klaarMetLuisteren(doel) {
+    wilLuisteren = false;
+    zetMic(false);
+    if ($(doel.tip).textContent.indexOf('ik luister') >= 0) $(doel.tip).hidden = true;
+    bewaarConcept();
+    if (doel.klaar) doel.klaar();
+  }
+
+  function stopLuisteren() {
+    wilLuisteren = false;
+    if (herkenner) try { herkenner.stop(); } catch (e) { /* niets */ }
+    if (!luistert) return;
+    // Sommige telefoons sturen geen "end" na stop: na 1,5 seconde zelf afronden.
+    const doel = micDoel;
+    setTimeout(() => { if (luistert && !wilLuisteren && micDoel === doel) klaarMetLuisteren(doel); }, 1500);
+  }
   function zetMic(aan) {
     luistert = aan;
     if (!micDoel) return;
     const k = $(micDoel.knop);
     k.classList.toggle('luistert', aan);
     k.innerHTML = aan ? '<span>⏹</span>Stop' : '<span>🎤</span>Inspreken';
+  }
+
+  /* ---------- werkbontekst netjes maken ---------- */
+  let eigenTekst = '';
+  async function maakNetjes(automatisch) {
+    const t = $('werk').value.trim();
+    if (!t) { if (!automatisch) toast('Spreek of typ eerst wat je gedaan hebt'); return; }
+    if (t.length < 15 && automatisch) return;
+    $('knopNetjes').disabled = true;
+    $('knopNetjes').textContent = '✨ Bezig…';
+    const r = await api(metSleutel({ actie: 'netjes', tekst: t }), true);
+    $('knopNetjes').disabled = false;
+    $('knopNetjes').textContent = '✨ Netjes maken';
+    if (!r || !r.ok || !r.tekst) { if (!automatisch) toast((r && r.fout) || 'Lukt nu niet. Probeer het zo nog eens.'); return; }
+    if ($('werk').value.trim() !== t) return; // monteur is intussen verder gegaan
+    eigenTekst = t;
+    $('werk').value = r.tekst;
+    $('knopOrigineel').hidden = false;
+    $('werkTip').hidden = false;
+    $('werkTip').textContent = 'Netjes gemaakt. Lees het even na en pas aan wat niet klopt.';
+    bewaarConcept();
+  }
+  function origineelTerug() {
+    if (!eigenTekst) return;
+    $('werk').value = eigenTekst;
+    eigenTekst = '';
+    $('knopOrigineel').hidden = true;
+    $('werkTip').hidden = true;
+    bewaarConcept();
   }
 
   /* ---------- tekst -> regels ---------- */
@@ -387,7 +476,9 @@
     $('knopUit').addEventListener('click', () => { wis(); data = null; toonLogin(); });
     $('knopTerug').addEventListener('click', () => { stopLuisteren(); bewaarConcept(); toon(geschiedenis.filter((x) => x !== 'Wo').pop() || 'Planning'); });
     $('planLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
-    $('knopWerkSpreek').addEventListener('click', () => startLuisteren({ vak: 'werk', tip: 'werkTip', knop: 'knopWerkSpreek', scheiding: '. ' }));
+    $('knopWerkSpreek').addEventListener('click', () => startLuisteren({ vak: 'werk', tip: 'werkTip', knop: 'knopWerkSpreek', scheiding: '. ', klaar: () => maakNetjes(true) }));
+    $('knopNetjes').addEventListener('click', () => maakNetjes(false));
+    $('knopOrigineel').addEventListener('click', origineelTerug);
     $('knopWerkTyp').addEventListener('click', () => { stopLuisteren(); $('werk').focus(); });
     $('werk').addEventListener('input', bewaarConcept);
     $('begin').addEventListener('change', bewaarConcept);

@@ -142,3 +142,9 @@ textarea { resize: vertical; }
 .kaart.gedaan { opacity: .65; }
 .vink { color: #2e7d32; font-weight: 700; }
 #knopVerstuur { margin-top: 6px; }
+
+/* nette werkbontekst */
+.netjesbalk { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.netjesknop { background: #fff4e6; color: #b85a00; border: 1px solid #f5c48a; border-radius: 10px; padding: 9px 14px; font-weight: 600; font-size: 15px; }
+.netjesknop:disabled { opacity: .6; }
+.linkknop { background: none; border: 0; color: #6b7176; text-decoration: underline; font-size: 14px; padding: 6px 2px; }

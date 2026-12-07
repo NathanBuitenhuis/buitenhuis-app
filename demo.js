@@ -119,6 +119,14 @@
       });
       return Object.assign(data(m), { melding: req.regels.length + (req.regels.length === 1 ? ' regel' : ' regels') + ' geboekt op ' + w.nr });
     }
+    if (req.actie === 'netjes') {
+      // Testversie: zonder AI alleen stopwoorden weg en hoofdletter/punt.
+      let s = ' ' + String(req.tekst || '') + ' ';
+      s = s.replace(/\s(eh+|ehm+|euh+|uhm+|zeg maar|nou ja|nou)(?=[\s,.!?])/gi, ' ').replace(/\s+/g, ' ').trim();
+      s = s.charAt(0).toUpperCase() + s.slice(1);
+      if (s && !/[.!?]$/.test(s)) s += '.';
+      return { ok: true, bron: 'simpel', tekst: s };
+    }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);
       if (!String(req.werk || '').trim()) return { ok: false, fout: 'Vul in wat je gedaan hebt.' };
