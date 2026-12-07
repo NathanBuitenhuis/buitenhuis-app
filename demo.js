@@ -33,6 +33,13 @@
     { locatie: 'Loods', id: '104', aantal: 25, min: 10 },
   ];
   const boekingen = [];
+  const werkbonnen = [];
+  const iso = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+  const PLAN = [
+    { datum: iso(0), start: '08:00', eind: '10:00', mwId: '18', wie: 'Joas', wo: '1', nr: 'W-09001', klant: 'Voorbeeldpark', adres: 'Kavel 12, Apeldoorn', oms: 'Onderhoud cv-ketel, sleutel bij receptie' },
+    { datum: iso(0), start: '11:00', eind: '13:00', mwId: '18', wie: 'Joas', wo: '2', nr: 'W-09002', klant: 'Testcamping', adres: 'Plaats 48, Epe', oms: 'Aanwezig tussen 11.00-13.00 uur afgesproken. Lekkage onder chalet.' },
+    { datum: iso(1), start: '08:00', eind: '17:00', mwId: '18', wie: 'Joas', wo: '3', nr: 'W-09003', klant: 'Voorbeeldpark', adres: 'Kavel 7, Apeldoorn', oms: 'Gasaansluiting nieuwe stacaravan' },
+  ];
   const perId = {};
   ART.forEach((a) => { perId[a.id] = a; });
 
@@ -64,7 +71,9 @@
   function data(m) {
     const kantoor = m.rol !== 'monteur';
     return {
-      ok: true, naam: m.naam, bus: m.bus, rol: m.rol, kantoor: kantoor, sleutel: m.naam, ai: false,
+      ok: true, naam: m.naam, bus: m.bus, rol: m.rol, kantoor: kantoor, sleutel: m.naam, ai: false, vandaag: iso(0),
+      planning: PLAN.filter((p) => kantoor || p.wie === m.naam),
+      werkbonnen: werkbonnen.filter((b) => kantoor || b.wie === m.naam).slice().reverse(),
       werkorders: WO.map((w) => Object.assign({ mijn: w.mensen.toLowerCase().indexOf(m.naam.toLowerCase()) >= 0 }, w)),
       mijnBus: vr(m.bus ? m : { bus: '-' }),
       laag: vr(kantoor ? null : m).filter((v) => v.min > 0 && v.aantal < v.min),
@@ -109,6 +118,16 @@
         if (m.bus) wijzig(m.bus, r.id, -r.aantal);
       });
       return Object.assign(data(m), { melding: req.regels.length + (req.regels.length === 1 ? ' regel' : ' regels') + ' geboekt op ' + w.nr });
+    }
+    if (req.actie === 'werkbon') {
+      const w = WO.find((x) => x.id === req.werkorder);
+      if (!String(req.werk || '').trim()) return { ok: false, fout: 'Vul in wat je gedaan hebt.' };
+      (req.regels || []).forEach((r) => {
+        boekingen.push({ id: String(Date.now()) + Math.random(), tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, wo: w.nr, code: r.code, oms: r.oms, aantal: r.aantal, status: 'nieuw', bus: m.bus, mat: r.id });
+        if (m.bus) wijzig(m.bus, r.id, -r.aantal);
+      });
+      werkbonnen.push({ id: 'WB-' + werkbonnen.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, wo: w.id, nr: w.nr, klant: w.klant, uren: req.uren, klaar: req.klaar, pdf: '', status: 'nieuw' });
+      return Object.assign(data(m), { melding: 'Werkbon ' + w.nr + ' is naar kantoor gestuurd' });
     }
     if (req.actie === 'herstel') {
       const b = boekingen.find((x) => x.id === req.id);

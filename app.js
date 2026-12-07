@@ -1,4 +1,4 @@
-/* Buitenhuis app – materiaal inspreken op werkorders + voorraad per bus */
+/* Buitenhuis app – werkbonnen op de planning, materiaal inspreken + voorraad per bus */
 (function () {
   'use strict';
 
@@ -11,6 +11,7 @@
   let regels = [];        // te boeken regels
   let vensterDoel = null; // index van regel die gewisseld wordt (of -1 = nieuw)
   let gekozen = { vr: null, tl: null };
+  let bon = null;         // werkbon in de maak: { uren, klaar, fotos[], getekend }
   let geschiedenis = [];
 
   function lees() { try { return localStorage.getItem(OPSLAG); } catch (e) { return null; } }
@@ -45,13 +46,13 @@
   }
 
   /* ---------- schermen ---------- */
-  const SCHERMEN = ['Login', 'Lijst', 'Wo', 'Bus', 'Geboekt', 'Voorraad'];
+  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Bus', 'Geboekt', 'Voorraad'];
   function toon(naam, terug) {
     SCHERMEN.forEach((s) => { $('scherm' + s).hidden = s !== naam; });
     $('tabs').hidden = naam === 'Login';
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
     $('knopTerug').hidden = naam !== 'Wo';
-    $('kopWat').textContent = { Lijst: 'Werkorders', Wo: 'Materiaal boeken', Bus: 'Mijn bus', Geboekt: 'Geboekt', Voorraad: 'Voorraad', Login: 'Materiaal' }[naam];
+    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Voorraad: 'Voorraad', Login: 'Werkbonnen' }[naam];
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
     if (!terug) geschiedenis.push(naam);
     window.scrollTo(0, 0);
@@ -69,7 +70,7 @@
     if (!r.ok) { $('loginFout').hidden = false; $('loginFout').textContent = r.fout; return; }
     $('inPin').value = '';
     verwerkData(r);
-    toon('Lijst');
+    toon('Planning');
   }
 
   function verwerkData(r) {
@@ -78,7 +79,7 @@
     $('busNaam').textContent = r.bus || 'geen bus';
     $('busNaam').hidden = !r.bus;
     $('tabVoorraad').hidden = !r.kantoor;
-    tekenLijst(); tekenBus(); tekenGeboekt(); if (r.kantoor) tekenVoorraad();
+    tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); if (r.kantoor) tekenVoorraad();
   }
 
   /* ---------- werkorders ---------- */
@@ -97,16 +98,141 @@
     $('lijstAndere').innerHTML = andere.slice(0, 40).map(woKaart).join('') || '<div class="leeg">Niets gevonden.</div>';
   }
 
-  function openWo(id) {
-    wo = data.werkorders.find((w) => w.id === id);
-    if (!wo) return;
+  /* ---------- planning ---------- */
+  const DAGEN = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+  function dagNaam(d) {
+    const v = new Date(data.vandaag + 'T12:00:00'), x = new Date(d + 'T12:00:00');
+    const verschil = Math.round((x - v) / 86400000);
+    if (verschil === 0) return 'Vandaag';
+    if (verschil === 1) return 'Morgen';
+    return DAGEN[x.getDay()].replace(/^./, (c) => c.toUpperCase()) + ' ' + d.split('-').reverse().slice(0, 2).join('-');
+  }
+  function tekenPlanning() {
+    const lijst = data.planning || [];
+    const gedaan = {};
+    (data.werkbonnen || []).forEach((b) => { gedaan[b.wo] = true; });
+    let html = '', dag = '';
+    lijst.forEach((p, i) => {
+      if (p.datum !== dag) { dag = p.datum; html += '<h2>' + esc(dagNaam(dag)) + '</h2>'; }
+      html += '<button class="kaart plan' + (gedaan[p.wo] ? ' gedaan' : '') + '" data-plan="' + i + '"><div class="wonr">' + esc(p.start) + (p.eind ? ' – ' + esc(p.eind) : '') + (p.nr ? ' · ' + esc(p.nr) : '') +
+        (data.kantoor && p.wie ? ' · ' + esc(p.wie) : '') + (gedaan[p.wo] ? ' <span class="vink">✔ werkbon</span>' : '') + '</div>' +
+        '<div class="t">' + esc(p.klant || 'Geen klant') + '</div><div class="klein">' + esc(p.adres) + '</div>' + (p.oms ? '<div class="klein oms">' + esc(p.oms) + '</div>' : '') + '</button>';
+    });
+    $('planLijst').innerHTML = html || '<div class="leeg">Er staat deze week niets voor je in de planning. Staat je klus er niet bij? Zoek hem bij <b>Werkorders</b>.</div>';
+  }
+  function openPlan(i) {
+    const p = data.planning[i];
+    if (!p || !p.wo) { toast('Hier hangt geen werkorder aan. Zoek de klus bij Werkorders.'); return; }
+    const w = data.werkorders.find((x) => x.id === p.wo) || { id: p.wo, nr: p.nr, titel: '', klant: p.klant, adres: p.adres, plaats: '' };
+    const duur = p.start && p.eind ? (Number(p.eind.slice(0, 2)) * 60 + Number(p.eind.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3))) / 60 : 0;
+    openWo(w, { datum: p.datum, begin: p.start, uren: duur > 0 && duur <= 10 ? duur : 1, oms: p.oms });
+  }
+
+  /* ---------- werkbon ---------- */
+  const CONCEPT = 'bh_concept_';
+  function openWo(w, plan) {
+    if (typeof w === 'string') w = data.werkorders.find((x) => x.id === w);
+    if (!w) return;
+    wo = w; plan = plan || {};
     $('woNr').textContent = wo.nr;
-    $('woTitel').textContent = wo.titel;
-    $('woAdres').textContent = [wo.klant, wo.adres, wo.plaats].filter(Boolean).join(' · ');
-    $('tekst').value = '';
-    regels = [];
-    $('stapSpreek').hidden = false; $('stapControle').hidden = true; $('woMelding').hidden = true;
+    $('woTitel').textContent = wo.titel || wo.klant;
+    $('woAdres').textContent = [wo.titel ? wo.klant : '', wo.adres, wo.plaats].filter(Boolean).join(' · ');
+    $('woOms').textContent = plan.oms || ''; $('woOms').hidden = !plan.oms;
+    let c = null;
+    try { c = JSON.parse(localStorage.getItem(CONCEPT + wo.id) || 'null'); } catch (e) { c = null; }
+    bon = { datum: plan.datum || data.vandaag, uren: (c && c.uren) || Math.round((plan.uren || 1) * 4) / 4, klaar: (c && c.klaar) || 'ja', fotos: [], getekend: false };
+    $('werk').value = (c && c.werk) || '';
+    $('begin').value = (c && c.begin) || plan.begin || '';
+    $('naamKlant').value = (c && c.naamKlant) || '';
+    regels = (c && c.regels) || [];
+    $('tekst').value = ''; $('matPaneel').hidden = true; $('werkTip').hidden = true;
+    $('woMelding').hidden = true;
+    tekenUren(); tekenRegels(); tekenFotos(); tekenKlaar();
     toon('Wo');
+    setTimeout(tekenWis, 50);
+  }
+  function bewaarConcept() {
+    if (!wo || !bon) return;
+    try { localStorage.setItem(CONCEPT + wo.id, JSON.stringify({ werk: $('werk').value, uren: bon.uren, begin: $('begin').value, naamKlant: $('naamKlant').value, klaar: bon.klaar, regels: regels })); } catch (e) { /* vol */ }
+  }
+  function urenTekst(u) {
+    const h = Math.floor(u), m = Math.round((u - h) * 60);
+    return (h ? h + ' uur' : '') + (h && m ? ' ' : '') + (m ? m + ' min' : '') || '0 min';
+  }
+  function tekenUren() {
+    $('urenTekst').textContent = urenTekst(bon.uren);
+    document.querySelectorAll('#urenChips button').forEach((b) => b.classList.toggle('gekozen', Number(b.dataset.u) === bon.uren));
+  }
+  function tekenKlaar() {
+    document.querySelectorAll('#klaarKeus button').forEach((b) => b.classList.toggle('gekozen', b.dataset.klaar === bon.klaar));
+  }
+
+  /* foto's: verkleinen op de telefoon zodat het versturen snel gaat */
+  function verklein(bestand) {
+    return new Promise((klaar) => {
+      const lezer = new FileReader();
+      lezer.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const max = 1280, f = Math.min(1, max / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * f); c.height = Math.round(img.height * f);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          klaar(c.toDataURL('image/jpeg', 0.7));
+        };
+        img.onerror = () => klaar(null);
+        img.src = lezer.result;
+      };
+      lezer.onerror = () => klaar(null);
+      lezer.readAsDataURL(bestand);
+    });
+  }
+  async function fotosErbij(lijst) {
+    for (const f of Array.from(lijst)) {
+      if (bon.fotos.length >= 6) { toast('Maximaal 6 foto\'s'); break; }
+      const d = await verklein(f);
+      if (d) bon.fotos.push(d);
+    }
+    tekenFotos();
+  }
+  function tekenFotos() {
+    $('fotoLijst').innerHTML = bon.fotos.map((f, i) => '<div class="foto"><img src="' + f + '" alt=""><button class="weg" data-foto="' + i + '" aria-label="Foto weghalen">×</button></div>').join('');
+  }
+
+  /* handtekening */
+  let tekent = false;
+  function tekenWis() {
+    const c = $('teken'), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.lineWidth = 2.4; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#1a1d20';
+    if (bon) bon.getekend = false;
+  }
+  function punt(e) { const r = $('teken').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  function koppelTeken() {
+    const c = $('teken');
+    c.addEventListener('pointerdown', (e) => { e.preventDefault(); tekent = true; c.setPointerCapture(e.pointerId); const [px, py] = punt(e); const x = c.getContext('2d'); x.beginPath(); x.moveTo(px, py); x.lineTo(px + 0.1, py + 0.1); x.stroke(); bon.getekend = true; });
+    c.addEventListener('pointermove', (e) => { if (!tekent) return; e.preventDefault(); const [px, py] = punt(e); const x = c.getContext('2d'); x.lineTo(px, py); x.stroke(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => c.addEventListener(t, () => { tekent = false; }));
+  }
+
+  async function verstuur() {
+    const werk = $('werk').value.trim();
+    if (!werk) { toast('Vul eerst in wat je gedaan hebt'); $('werk').focus(); return; }
+    if (!(bon.uren > 0)) { toast('Vul in hoe lang je gewerkt hebt'); return; }
+    if (regels.some((r) => !r.id)) { toast('Kies een artikel bij de rode regel, of haal hem weg'); return; }
+    stopLuisteren();
+    const r = await api(metSleutel({
+      actie: 'werkbon', werkorder: wo.id, datum: bon.datum, werk: werk, uren: bon.uren, begin: $('begin').value,
+      regels: regels.filter((x) => x.id && Number(x.aantal) > 0), fotos: bon.fotos, klaar: bon.klaar,
+      naamKlant: $('naamKlant').value.trim(), handtekening: bon.getekend ? $('teken').toDataURL('image/png') : '',
+    }));
+    if (!r.ok) { toast(r.fout); return; }
+    try { localStorage.removeItem(CONCEPT + wo.id); } catch (e) { /* niets */ }
+    verwerkData(r);
+    toon('Planning');
+    toast('✔ ' + r.melding);
   }
 
   /* ---------- spraak ---------- */
@@ -115,33 +241,39 @@
   let luistert = false;
   let basis = '';
 
-  function startLuisteren() {
+  let micDoel = null;     // { vak, tip, knop, scheiding, klaar }
+  function startLuisteren(doel) {
+    if (luistert) { stopLuisteren(); return; }
+    micDoel = doel;
     if (!SR) {
-      $('micTip').textContent = 'Inspreken via deze knop werkt niet op deze telefoon. Tik in het vak hieronder en gebruik de microfoon op je toetsenbord.';
-      $('tekst').focus();
+      $(doel.tip).hidden = false;
+      $(doel.tip).textContent = 'Inspreken met deze knop werkt niet op deze telefoon. Tik in het vak en druk op de microfoon op je toetsenbord.';
+      $(doel.vak).focus();
       return;
     }
     herkenner = new SR();
     herkenner.lang = 'nl-NL';
     herkenner.interimResults = true;
     herkenner.continuous = true;
-    basis = $('tekst').value ? $('tekst').value.trim() + ', ' : '';
+    basis = $(doel.vak).value ? $(doel.vak).value.trim() + doel.scheiding : '';
     herkenner.onresult = (e) => {
       let t = '';
       for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-      $('tekst').value = basis + t.trim();
+      $(doel.vak).value = basis + t.trim();
     };
     herkenner.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') $('micTip').textContent = 'Geef de app toestemming voor de microfoon, of gebruik de microfoon op je toetsenbord.';
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { $(doel.tip).hidden = false; $(doel.tip).textContent = 'Geef de app toestemming voor de microfoon, of gebruik de microfoon op je toetsenbord.'; }
     };
-    herkenner.onend = () => { zetMic(false); if ($('tekst').value.trim()) verwerkTekst(); };
+    herkenner.onend = () => { zetMic(false); bewaarConcept(); if (doel.klaar) doel.klaar(); };
     try { herkenner.start(); zetMic(true); } catch (e) { zetMic(false); }
   }
-  function stopLuisteren() { if (herkenner) try { herkenner.stop(); } catch (e) { /* niets */ } }
+  function stopLuisteren() { if (herkenner && luistert) try { herkenner.stop(); } catch (e) { /* niets */ } }
   function zetMic(aan) {
     luistert = aan;
-    $('knopMic').classList.toggle('luistert', aan);
-    $('micTekst').textContent = aan ? 'Ik luister… druk om te stoppen' : 'Druk en zeg wat je gebruikt hebt';
+    if (!micDoel) return;
+    const k = $(micDoel.knop);
+    k.classList.toggle('luistert', aan);
+    k.innerHTML = aan ? '<span>⏹</span>Stop' : '<span>🎤</span>Inspreken';
   }
 
   /* ---------- tekst -> regels ---------- */
@@ -150,9 +282,9 @@
     if (!tekst) { toast('Spreek eerst iets in'); return; }
     const r = await api(metSleutel({ actie: 'interpreteer', tekst: tekst }));
     if (!r.ok) { toast(r.fout); return; }
-    regels = r.regels;
-    tekenRegels();
-    $('stapSpreek').hidden = true; $('stapControle').hidden = false;
+    regels = regels.concat(r.regels);
+    $('tekst').value = ''; $('matPaneel').hidden = true;
+    tekenRegels(); bewaarConcept();
   }
 
   function tekenRegels() {
@@ -165,19 +297,7 @@
         '<div class="onder"><button class="stap" data-min="' + i + '">−</button><input class="aantal" inputmode="decimal" data-aantal="' + i + '" value="' + getal(r.aantal) + '">' +
         '<button class="stap" data-plus="' + i + '">+</button><span class="eenheid">' + esc(r.eenheid || '') + '</span>' +
         '<button class="wissel" data-wissel="' + i + '">' + (r.id ? 'Ander artikel' : 'Kiezen') + '</button></div></div>';
-    }).join('') || '<div class="leeg">Geen materiaal herkend. Voeg een artikel toe of spreek opnieuw in.</div>';
-    $('knopBoek').disabled = !regels.some((r) => r.id);
-  }
-
-  async function boek() {
-    const goed = regels.filter((r) => r.id && Number(r.aantal) > 0);
-    if (regels.some((r) => !r.id)) { toast('Kies eerst een artikel bij de rode regel, of verwijder hem'); return; }
-    const r = await api(metSleutel({ actie: 'boek', werkorder: wo.id, regels: goed, tekst: $('tekst').value.trim() }));
-    if (!r.ok) { toast(r.fout); return; }
-    verwerkData(r);
-    $('stapControle').hidden = true; $('stapSpreek').hidden = false;
-    $('tekst').value = ''; regels = [];
-    $('woMelding').hidden = false; $('woMelding').textContent = '✔ ' + r.melding + '. Nog meer? Spreek opnieuw in.';
+    }).join('');
   }
 
   /* ---------- artikel kiezen ---------- */
@@ -203,7 +323,7 @@
     if (vensterDoel >= 0) Object.assign(regels[vensterDoel], { id: a.id, code: a.code, oms: a.oms, eenheid: a.eenheid, zeker: 'hoog' });
     else regels.push({ id: a.id, code: a.code, oms: a.oms, eenheid: a.eenheid, aantal: 1, zeker: 'hoog', gezegd: '' });
     $('venster').hidden = true;
-    tekenRegels();
+    tekenRegels(); bewaarConcept();
   }
 
   /* ---------- bus ---------- */
@@ -218,6 +338,9 @@
 
   /* ---------- geboekt ---------- */
   function tekenGeboekt() {
+    $('bonLijst').innerHTML = (data.werkbonnen || []).map((b) => '<div class="boeking"><div class="info"><b>' + esc(b.nr) + ' · ' + esc(b.klant) + '</b><div class="klein">' + esc(b.tijd) + ' · ' + esc(urenTekst(b.uren)) + (data.kantoor ? ' · ' + esc(b.wie) : '') + (b.klaar === 'nee' ? ' · <b>moet terug</b>' : '') + '</div></div>' +
+      (b.pdf ? '<a class="status geboekt" href="' + esc(b.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '<span class="status nieuw">verstuurd</span>') + '</div>').join('') ||
+      '<div class="leeg">Nog geen werkbonnen verstuurd.</div>';
     const naamStatus = { nieuw: 'wacht', geboekt: 'in Bouwmakers', fout: 'fout', geannuleerd: 'geannuleerd' };
     $('geboektLijst').innerHTML = data.boekingen.map((b) => '<div class="boeking"><div class="info"><b>' + getal(b.aantal) + '× ' + esc(b.oms) + '</b><div class="klein">' + esc(b.wo) + ' · ' + esc(b.tijd) + (data.kantoor ? ' · ' + esc(b.wie) : '') + '</div></div>' +
       '<span class="status ' + esc(b.status) + '">' + esc(naamStatus[b.status] || b.status) + '</span>' +
@@ -262,7 +385,26 @@
     $('knopLogin').addEventListener('click', login);
     $('inPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
     $('knopUit').addEventListener('click', () => { wis(); data = null; toonLogin(); });
-    $('knopTerug').addEventListener('click', () => { stopLuisteren(); toon('Lijst'); });
+    $('knopTerug').addEventListener('click', () => { stopLuisteren(); bewaarConcept(); toon(geschiedenis.filter((x) => x !== 'Wo').pop() || 'Planning'); });
+    $('planLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
+    $('knopWerkSpreek').addEventListener('click', () => startLuisteren({ vak: 'werk', tip: 'werkTip', knop: 'knopWerkSpreek', scheiding: '. ' }));
+    $('knopWerkTyp').addEventListener('click', () => { stopLuisteren(); $('werk').focus(); });
+    $('werk').addEventListener('input', bewaarConcept);
+    $('begin').addEventListener('change', bewaarConcept);
+    $('naamKlant').addEventListener('input', bewaarConcept);
+    $('urenMin').addEventListener('click', () => { bon.uren = Math.max(0.25, bon.uren - 0.25); tekenUren(); bewaarConcept(); });
+    $('urenPlus').addEventListener('click', () => { bon.uren = Math.min(24, bon.uren + 0.25); tekenUren(); bewaarConcept(); });
+    $('urenChips').addEventListener('click', (e) => { const b = e.target.closest('[data-u]'); if (b) { bon.uren = Number(b.dataset.u); tekenUren(); bewaarConcept(); } });
+    $('knopMatSpreek').addEventListener('click', () => {
+      $('matPaneel').hidden = false;
+      startLuisteren({ vak: 'tekst', tip: 'micTip', knop: 'knopMatSpreek', scheiding: ', ', klaar: () => { if ($('tekst').value.trim()) verwerkTekst(); } });
+    });
+    $('fotoIn').addEventListener('change', (e) => { fotosErbij(e.target.files); e.target.value = ''; });
+    $('fotoLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-foto]'); if (b) { bon.fotos.splice(Number(b.dataset.foto), 1); tekenFotos(); } });
+    $('klaarKeus').addEventListener('click', (e) => { const b = e.target.closest('[data-klaar]'); if (b) { bon.klaar = b.dataset.klaar; tekenKlaar(); bewaarConcept(); } });
+    $('tekenWis').addEventListener('click', tekenWis);
+    koppelTeken();
+    $('knopVerstuur').addEventListener('click', verstuur);
     $('zoekWo').addEventListener('input', tekenLijst);
     document.querySelector('.tabs').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-tab]');
@@ -272,14 +414,11 @@
       const b = e.target.closest('[data-wo]');
       if (b) openWo(b.dataset.wo);
     }));
-    $('knopMic').addEventListener('click', () => { if (luistert) stopLuisteren(); else startLuisteren(); });
     $('knopVerwerk').addEventListener('click', () => { stopLuisteren(); verwerkTekst(); });
-    $('knopOpnieuw').addEventListener('click', () => { $('stapControle').hidden = true; $('stapSpreek').hidden = false; });
-    $('knopBoek').addEventListener('click', boek);
     $('knopExtra').addEventListener('click', () => openVenster(-1));
     $('regels').addEventListener('click', (e) => {
       const t = e.target;
-      if (t.dataset.weg !== undefined) { regels.splice(Number(t.dataset.weg), 1); tekenRegels(); }
+      if (t.dataset.weg !== undefined) { regels.splice(Number(t.dataset.weg), 1); tekenRegels(); bewaarConcept(); }
       else if (t.dataset.min !== undefined) { const r = regels[t.dataset.min]; r.aantal = Math.max(0, Number(r.aantal) - 1); tekenRegels(); }
       else if (t.dataset.plus !== undefined) { const r = regels[t.dataset.plus]; r.aantal = Number(r.aantal) + 1; tekenRegels(); }
       else if (t.dataset.wissel !== undefined) openVenster(Number(t.dataset.wissel));
@@ -321,7 +460,7 @@
     const r = await api(metSleutel({ actie: 'data' }));
     if (!r.ok) { if (!r.opnieuw) toonLogin(r.fout); return; }
     verwerkData(r);
-    toon('Lijst');
+    toon('Planning');
   }
   start();
 })();

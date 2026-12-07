@@ -35,9 +35,14 @@
     <p id="demoTip" class="tip" hidden>Testversie: log in als <b>Joas</b>, pincode <b>1234</b> (of <b>Nathan</b> / <b>9999</b> voor kantoor).</p>
   </main>
 
+  <!-- Planning -->
+  <main id="schermPlanning" class="scherm" hidden>
+    <div class="hallo"><span id="hallo"></span><span id="busNaam" class="chip"></span></div>
+    <div id="planLijst"></div>
+  </main>
+
   <!-- Werkorders -->
   <main id="schermLijst" class="scherm" hidden>
-    <div class="hallo"><span id="hallo"></span><span id="busNaam" class="chip"></span></div>
     <input id="zoekWo" class="zoek" type="search" placeholder="Zoek werkorder, klant of park">
     <h2 id="kopMijn">Mijn werkorders</h2>
     <div id="lijstMijn" class="kaarten"></div>
@@ -45,24 +50,62 @@
     <div id="lijstAndere" class="kaarten"></div>
   </main>
 
-  <!-- Werkorder: inspreken -->
+  <!-- Werkbon invullen -->
   <main id="schermWo" class="scherm" hidden>
-    <div class="wokop"><div id="woNr" class="wonr"></div><div id="woTitel" class="wotitel"></div><div id="woAdres" class="klein"></div></div>
+    <div class="wokop"><div id="woNr" class="wonr"></div><div id="woTitel" class="wotitel"></div><div id="woAdres" class="klein"></div><div id="woOms" class="klein woOms"></div></div>
 
-    <div id="stapSpreek">
-      <button id="knopMic" class="mic" aria-label="Inspreken"><span class="micicoon">🎤</span><span id="micTekst">Druk en zeg wat je gebruikt hebt</span></button>
-      <p class="tip" id="micTip">Bijvoorbeeld: "twee knelkoppelingen 15 millimeter en één meter koperbuis 15".</p>
-      <textarea id="tekst" rows="3" placeholder="Of typ / dicteer hier (microfoon op je toetsenbord)"></textarea>
-      <button id="knopVerwerk" class="hoofdknop">Verder</button>
-    </div>
+    <section class="blok">
+      <h2>1. Wat heb je gedaan?</h2>
+      <div class="keus2">
+        <button id="knopWerkSpreek" class="keusknop"><span>🎤</span>Inspreken</button>
+        <button id="knopWerkTyp" class="keusknop"><span>⌨️</span>Typen</button>
+      </div>
+      <p id="werkTip" class="tip" hidden></p>
+      <textarea id="werk" rows="4" placeholder="Bijvoorbeeld: ketel gerepareerd, L2-storing verholpen, ketel draait weer."></textarea>
+    </section>
 
-    <div id="stapControle" hidden>
-      <h2>Klopt dit?</h2>
+    <section class="blok">
+      <h2>2. Hoe lang heb je gewerkt?</h2>
+      <div class="uren"><button class="stap groot" id="urenMin">−</button><div id="urenTekst" class="urentekst">1 uur</div><button class="stap groot" id="urenPlus">+</button></div>
+      <div class="chips" id="urenChips"><button data-u="0.5">30 min</button><button data-u="1">1 uur</button><button data-u="2">2 uur</button><button data-u="4">4 uur</button><button data-u="8">8 uur</button></div>
+      <label class="klein-label">Begonnen om (mag leeg)<input id="begin" type="time"></label>
+    </section>
+
+    <section class="blok">
+      <h2>3. Materiaal <span class="zacht">(als je iets gebruikt hebt)</span></h2>
       <div id="regels"></div>
-      <button id="knopExtra" class="tweede">+ Artikel toevoegen</button>
-      <button id="knopBoek" class="hoofdknop groen">Boeken op werkorder</button>
-      <button id="knopOpnieuw" class="tekstknop midden">Opnieuw inspreken</button>
-    </div>
+      <div class="keus2">
+        <button id="knopMatSpreek" class="keusknop klein"><span>🎤</span>Inspreken</button>
+        <button id="knopExtra" class="keusknop klein"><span>🔍</span>Zoeken</button>
+      </div>
+      <div id="matPaneel" hidden>
+        <p class="tip" id="micTip">Zeg bijvoorbeeld: "twee knelkoppelingen 15 millimeter en één meter koperbuis 15".</p>
+        <textarea id="tekst" rows="2" placeholder="Wat heb je gebruikt?"></textarea>
+        <button id="knopVerwerk" class="tweede">Toevoegen</button>
+      </div>
+    </section>
+
+    <section class="blok">
+      <h2>4. Foto's <span class="zacht">(mag)</span></h2>
+      <div id="fotoLijst" class="fotos"></div>
+      <label class="tweede fotoknop">📷 Foto maken of kiezen<input id="fotoIn" type="file" accept="image/*" multiple hidden></label>
+    </section>
+
+    <section class="blok">
+      <h2>5. Is de klus klaar?</h2>
+      <div class="keus2" id="klaarKeus">
+        <button class="keusknop klein gekozen" data-klaar="ja">✔ Ja, klaar</button>
+        <button class="keusknop klein" data-klaar="nee">↻ Nee, moet terug</button>
+      </div>
+    </section>
+
+    <section class="blok">
+      <h2>6. Handtekening klant <span class="zacht">(mag)</span></h2>
+      <canvas id="teken" class="teken"></canvas>
+      <div class="tekenonder"><input id="naamKlant" placeholder="Naam klant"><button id="tekenWis" class="tekstknop">Wissen</button></div>
+    </section>
+
+    <button id="knopVerstuur" class="hoofdknop groen">Werkbon versturen</button>
     <p id="woMelding" class="melding" hidden></p>
   </main>
 
@@ -73,10 +116,12 @@
     <div id="busLijst" class="tabel"></div>
   </main>
 
-  <!-- Geboekt -->
+  <!-- Werkbonnen -->
   <main id="schermGeboekt" class="scherm" hidden>
-    <h1>Geboekt</h1>
-    <p class="uitleg">Zolang een regel op "wacht" staat, kun je hem nog annuleren. Daarna staat hij in Bouwmakers.</p>
+    <h1>Werkbonnen</h1>
+    <div id="bonLijst"></div>
+    <h2>Materiaal geboekt</h2>
+    <p class="uitleg">Zolang een regel op "wacht" staat, kun je hem nog annuleren.</p>
     <div id="geboektLijst"></div>
   </main>
 
@@ -118,9 +163,10 @@
   </div>
 
   <nav id="tabs" class="tabs" hidden>
-    <button data-tab="Lijst" class="actief"><span>📋</span>Werkorders</button>
-    <button data-tab="Bus"><span>🚐</span>Mijn bus</button>
-    <button data-tab="Geboekt"><span>✔</span>Geboekt</button>
+    <button data-tab="Planning" class="actief"><span>📅</span>Planning</button>
+    <button data-tab="Lijst"><span>📋</span>Werkorders</button>
+    <button data-tab="Geboekt"><span>📝</span>Werkbonnen</button>
+    <button data-tab="Bus"><span>🚐</span>Bus</button>
     <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
   </nav>
 

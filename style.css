@@ -109,3 +109,36 @@ textarea { resize: vertical; }
 @keyframes draai { to { transform: rotate(360deg); } }
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(86px + env(safe-area-inset-bottom)); background: var(--antraciet); color: #fff; border-radius: 12px; padding: 12px 14px; z-index: 40; text-align: center; font-weight: 600; }
 .melding { background: #e3f3ea; color: var(--groen); border-radius: 12px; padding: 12px; font-weight: 600; }
+
+/* werkbon */
+.blok { background: var(--wit); border-radius: 14px; padding: 4px 14px 14px; margin: 12px 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.blok h2 { margin-top: 14px; }
+.zacht { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.woOms { margin-top: 6px; }
+.keus2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.keusknop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; border-radius: 12px; border: 2px solid #dfe2e5; background: #fff; font: inherit; font-weight: 600; color: var(--tekst); }
+.keusknop span { font-size: 26px; line-height: 1; }
+.keusknop.klein { flex-direction: row; justify-content: center; padding: 11px 8px; }
+.keusknop.klein span { font-size: 20px; }
+.keusknop.gekozen { border-color: var(--oranje); background: #fff4e8; }
+.keusknop.luistert { border-color: var(--rood); background: #fdecea; color: var(--rood); }
+#werk, #tekst { width: 100%; }
+.uren { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 4px 0 10px; }
+.stap.groot { width: 54px; height: 54px; font-size: 28px; }
+.urentekst { min-width: 120px; text-align: center; font-size: 24px; font-weight: 700; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 10px; }
+.chips button { border: 1px solid #dfe2e5; background: #fff; border-radius: 20px; padding: 7px 13px; font: inherit; font-size: 15px; color: var(--tekst); }
+.chips button.gekozen { background: var(--oranje); border-color: var(--oranje); color: #fff; }
+.klein-label { font-size: 14px; color: var(--zacht); }
+.fotos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.foto { position: relative; }
+.foto img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; }
+.foto .weg { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.6); color: #fff; border-radius: 50%; width: 28px; height: 28px; }
+.fotoknop { display: block; text-align: center; cursor: pointer; }
+.teken { width: 100%; height: 160px; border: 2px dashed #c7ccd1; border-radius: 12px; background: #fff; touch-action: none; display: block; }
+.tekenonder { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.tekenonder input { flex: 1; margin: 0; }
+.kaart.plan .oms { margin-top: 4px; color: var(--zacht); }
+.kaart.gedaan { opacity: .65; }
+.vink { color: #2e7d32; font-weight: 700; }
+#knopVerstuur { margin-top: 6px; }
