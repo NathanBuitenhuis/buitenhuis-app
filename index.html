@@ -178,6 +178,47 @@
     <div id="opLijst"></div>
   </main>
 
+  <!-- Keuring stacaravan / chalet -->
+  <main id="schermKeuring" class="scherm breed" hidden>
+    <h1>Keuring stacaravan / chalet</h1>
+    <p class="uitleg">Onderhouds- en keuringschecklist. Tik per onderdeel op het juiste vakje. Alles wordt tussendoor bewaard.</p>
+    <div id="krTeller" class="krteller">0 afgevinkt</div>
+
+    <section class="blok">
+      <h2>Gegevens</h2>
+      <input id="krWoZoek" class="zoek" type="search" placeholder="Werkorder zoeken om in te vullen (mag)">
+      <div id="krWoKeuze" class="keuzes"></div>
+      <div id="krWoGekozen" class="opgekozen" hidden></div>
+      <div class="krvelden"><label>Merk<input id="kr_merk"></label><label>Type<input id="kr_type"></label><label>Chassisnr.<input id="kr_chassis"></label><label>Park<input id="kr_park"></label><label>Plaatsnr.<input id="kr_plaats"></label><label>Opdrachtgever<input id="kr_opdrachtgever"></label><label>Adres<input id="kr_adres"></label><label>Postcode &amp; woonplaats<input id="kr_postcode"></label><label>Telefoon<input id="kr_telefoon" type="tel" inputmode="tel"></label><label>Datum<input id="krDatum" type="date"></label></div>
+    </section>
+
+    <div id="krSecties"></div>
+
+    <section class="blok">
+      <h2>Bijzonderheden</h2>
+      <button id="knopKrSpreek" class="keusknop klein"><span>🎤</span>Inspreken</button>
+      <p id="krTip" class="tip" hidden></p>
+      <textarea id="krBijz" rows="5" placeholder="Opmerkingen, gebreken, advies"></textarea>
+    </section>
+
+    <section class="blok">
+      <h2>Eindresultaat</h2>
+      <div class="keus2" id="krEind">
+        <button class="keusknop krgoed" data-eind="Goedgekeurd">✔ Goedgekeurd</button>
+        <button class="keusknop krfout" data-eind="Afgekeurd">✖ Afgekeurd</button>
+      </div>
+      <h2>Paraaf monteur</h2>
+      <canvas id="krTeken" class="teken"></canvas>
+      <div class="tekenonder"><span class="klein">Deze keuring is een momentopname. Er kunnen geen rechten worden ontleend aan de keuring.</span><button id="krTekenWis" class="tekstknop">Wissen</button></div>
+    </section>
+
+    <button id="knopKrVerstuur" class="hoofdknop groen">Keuring versturen</button>
+    <button id="knopKrNieuw" class="tekstknop midden">Leeg formulier beginnen</button>
+
+    <h2>Verstuurde keuringen</h2>
+    <div id="krLijst"></div>
+  </main>
+
   <!-- Mijn bus -->
   <main id="schermBus" class="scherm" hidden>
     <h1 id="busKop">Mijn bus</h1>
@@ -243,6 +284,7 @@
     <button data-tab="Lijst"><span>📋</span>Werkorders</button>
     <button data-tab="Geboekt"><span>📝</span>Werkbonnen</button>
     <button data-tab="Opname"><span>🔎</span>Opname</button>
+    <button data-tab="Keuring"><span>✅</span>Keuring</button>
     <button data-tab="Bus"><span>🚐</span>Bus</button>
     <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
   </nav>

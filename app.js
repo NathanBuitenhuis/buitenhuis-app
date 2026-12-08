@@ -46,15 +46,16 @@
   }
 
   /* ---------- schermen ---------- */
-  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Bus', 'Geboekt', 'Voorraad'];
+  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad'];
   function toon(naam, terug) {
     SCHERMEN.forEach((s) => { $('scherm' + s).hidden = s !== naam; });
     $('tabs').hidden = naam === 'Login';
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
     $('knopTerug').hidden = naam !== 'Wo';
-    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Voorraad: 'Voorraad', Login: 'Werkbonnen' }[naam];
+    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Keuring: 'Keuring', Voorraad: 'Voorraad', Login: 'Werkbonnen' }[naam];
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
     if (!terug) geschiedenis.push(naam);
+    if (naam === 'Keuring' && kr && !kr.getekend) setTimeout(krTekenWis, 30);
     window.scrollTo(0, 0);
   }
 
@@ -79,7 +80,7 @@
     $('busNaam').textContent = r.bus || 'geen bus';
     $('busNaam').hidden = !r.bus;
     $('tabVoorraad').hidden = !r.kantoor;
-    tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); if (r.kantoor) tekenVoorraad();
+    tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); tekenKeuringen(); if (r.kantoor) tekenVoorraad();
   }
 
   /* ---------- werkorders ---------- */
@@ -597,6 +598,204 @@
     $('knopOpVerstuur').addEventListener('click', verstuurOpname);
   }
 
+  /* ---------- keuring (onderhouds- en keuringschecklist stacaravans / chalets) ---------- */
+  // Soorten regels: v = aanvinken, t = invullen (merk/type/jaartal), k = één keuze, vt = jaartal + aanvinken, vw = aanvinken + waar.
+  const KOL_A = ['Goed', 'Vervangen', 'Repareren', 'Zichtbaar goed'];
+  const KOL_B = ['Goed', 'Vervangen', 'Repareren', 'Onderhoud'];
+  const KOL_LANG_A = ['Gecontroleerd en goed', 'Te vervangen', 'Te repareren', 'Voor zover zichtbaar goed'];
+  const KOL_LANG_B = ['Gecontroleerd en goed', 'Te vervangen', 'Te repareren', 'Moet onderhoud'];
+  const WAAR = ['keuken', 'badkamer', 'overig'];
+  const KEURING = [
+    { nr: '1', titel: 'Onderstel', b: false, rijen: [['1.1', 'Chassisraam'], ['1.2', 'Stabilisatiepunten'], ['1.3', 'Onderzijde vloer'], ['1.4', 'Leidingen onder de vloer'], ['1.5', 'Waterpasstelling']] },
+    { nr: '2', titel: 'Opbouw exterieur', b: false, rijen: [['2.1', 'Hemelwaterafvoeren'], ['2.2', 'Dak'], ['2.3', 'Gootbanen'], ['2.4', 'Boeidelen'], ['2.5', 'Buitenbekleding wanden'], ['2.6', 'Hoeklijsten / kitnaden'], ['2.7', 'Ramen'], ['2.8', 'Kitwerk glaslatten'], ['2.9', 'Deuren'], ['2.10', 'Kozijnen'], ['2.11', 'Hang- en sluitwerk'], ['2.12', 'Rookgasafvoeren'], ['2.13', 'Ventilatieopeningen'], ['2.14', 'Vochtmeting']] },
+    { nr: '3', titel: 'Elektrische installatie', b: false, rijen: [['3.1', 'Aarding'], ['3.2', 'Zekeringenkast'], ['3.3', 'Aardlekschakelaar'], ['3.4', 'Conditie leidingen'], ['3.5', 'Wandcontactdozen / schakelaars']] },
+    { nr: '4', titel: 'Waterinstallatie', b: false, rijen: [['4.1', 'Hoofdafsluiter'], ['4.2', 'Aftappunten'], ['4.3', 'Kranen'], ['4.4', 'Leidingen'], ['4.5', 'Afvoeren']] },
+    { nr: '5', titel: 'Gasinstallatie', b: false, rijen: [['5.1', 'Gassoort', 'k', ['Aardgas', 'Propaan']], ['5.2', 'Vaste gasaansluiting?', 'k', ['Ja', 'Nee']], ['5.3', 'Gasfles(sen)', 'vt'], ['5.4', 'Drukregelaar', 'vt'], ['5.5', 'Gasslang(en)', 'vt'], ['5.5a', 'Gasslang: conditie'], ['5.5b', 'Gasslang: aansluitingen'], ['5.5c', 'Gasslang: ligging']] },
+    { nr: '6', titel: 'Gastoestellen', b: true, rijen: [
+      ['6.1a', 'Kooktoestel: therm. beveiliging'], ['6.1b', 'Kooktoestel: afzuigkap'], ['6.1c', 'Kooktoestel: gasaansluiting'],
+      ['6.2a', 'CV-ketel: merk', 't'], ['6.2b', 'CV-ketel: type', 't'], ['6.2c', 'CV-ketel: bouwjaar', 't'], ['6.2d', 'CV-ketel: rookgasafvoer'], ['6.2e', 'CV-ketel: gasaansluiting'],
+      ['6.3a', 'Geiser: merk', 't'], ['6.3b', 'Geiser: type', 't'], ['6.3c', 'Geiser: bouwjaar', 't'], ['6.3d', 'Geiser: rookgasafvoer'], ['6.3e', 'Geiser: gasaansluiting'],
+      ['6.3f', 'Kachel: merk', 't'], ['6.3g', 'Kachel: type', 't'], ['6.3h', 'Kachel: bouwjaar', 't'], ['6.3i', 'Kachel: rookgasafvoer'], ['6.3j', 'Kachel: gasaansluiting']] },
+    { nr: '7', titel: 'Interieur', b: true, rijen: [['7.1', 'Hang- en sluitwerk'], ['7.2', 'Plafond'], ['7.3', 'Vloer'], ['7.4', 'Kitnaden', 'vw'], ['7.5', 'Tegelwerk', 'vw'], ['7.6', 'Voegwerk', 'vw']] },
+  ];
+  const KEURING_KOP = [['merk', 'Merk'], ['type', 'Type'], ['chassis', 'Chassisnr.'], ['park', 'Park'], ['plaats', 'Plaatsnr.'], ['opdrachtgever', 'Opdrachtgever'], ['adres', 'Adres'], ['postcode', 'Postcode & woonplaats'], ['telefoon', 'Telefoon']];
+  const KEURING_OPSLAG = 'bh_keuring';
+  let kr = null;          // keuring in de maak
+  let krTekent = false;
+
+  function legeKeuring() {
+    return { kop: {}, datum: new Date().toISOString().slice(0, 10), wo: null, w: {}, t: {}, waar: {}, bijz: '', eind: '', getekend: false };
+  }
+  function laadKeuring() {
+    let c = null;
+    try { c = JSON.parse(localStorage.getItem(KEURING_OPSLAG) || 'null'); } catch (e) { c = null; }
+    kr = Object.assign(legeKeuring(), c || {}, { getekend: false });
+    KEURING_KOP.forEach(([k]) => { $('kr_' + k).value = kr.kop[k] || ''; });
+    $('krDatum').value = kr.datum;
+    $('krBijz').value = kr.bijz;
+    tekenKeuring();
+  }
+  function bewaarKeuring() {
+    if (!kr) return;
+    KEURING_KOP.forEach(([k]) => { kr.kop[k] = $('kr_' + k).value; });
+    kr.datum = $('krDatum').value;
+    kr.bijz = $('krBijz').value;
+    try { localStorage.setItem(KEURING_OPSLAG, JSON.stringify(Object.assign({}, kr, { getekend: false }))); } catch (e) { /* vol */ }
+  }
+  function vinkRijen() {
+    const uit = [];
+    KEURING.forEach((s) => s.rijen.forEach((r) => { if ((r[2] || 'v') === 'v' || r[2] === 'vt' || r[2] === 'vw') uit.push(r[0]); }));
+    return uit;
+  }
+  function rijHtml(s, r) {
+    const [nr, oms, soort = 'v', keuzes] = r;
+    const kol = s.b ? KOL_B : KOL_A;
+    let html = '<div class="krrij' + (kr.w[nr] !== undefined || (soort === 't' && kr.t[nr]) || (soort === 'k' && kr.w[nr]) ? ' klaar' : '') + '" data-rij="' + esc(nr) + '">' +
+      '<div class="krlabel"><span class="krnr">' + esc(nr.replace(/[a-j]$/, '')) + '</span>' + esc(oms) + '</div>';
+    if (soort === 't') {
+      html += '<input class="krtekst" data-t="' + esc(nr) + '" value="' + esc(kr.t[nr] || '') + '" placeholder="' + (/bouwjaar/i.test(oms) ? 'Jaar' : 'Invullen') + '"' + (/bouwjaar/i.test(oms) ? ' inputmode="numeric"' : '') + '>';
+    } else if (soort === 'k') {
+      html += '<div class="krknoppen">' + keuzes.map((k) => '<button class="krk' + (kr.w[nr] === k ? ' aan' : '') + '" data-k="' + esc(nr) + '" data-waarde="' + esc(k) + '">' + esc(k) + '</button>').join('') + '</div>';
+    } else {
+      if (soort === 'vt') html += '<input class="krtekst kort" data-t="' + esc(nr) + '" value="' + esc(kr.t[nr] || '') + '" placeholder="Jaartal" inputmode="numeric">';
+      html += '<div class="krknoppen">' + kol.map((k, i) => '<button class="krv k' + i + (kr.w[nr] === i ? ' aan' : '') + '" data-v="' + esc(nr) + '" data-i="' + i + '">' + (kr.w[nr] === i ? '✔ ' : '') + esc(k) + '</button>').join('') + '</div>';
+      if (soort === 'vw') html += '<div class="krwaar">' + WAAR.map((w) => '<button class="krk klein' + ((kr.waar[nr] || []).indexOf(w) >= 0 ? ' aan' : '') + '" data-waar="' + esc(nr) + '" data-w="' + w + '">' + w + '</button>').join('') + '</div>';
+    }
+    return html + '</div>';
+  }
+  function tekenKeuring() {
+    $('krSecties').innerHTML = KEURING.map((s) => '<section class="blok krsectie"><div class="krkop"><h2>' + esc(s.nr + '. ' + s.titel) + '</h2>' +
+      '<button class="tekstknop" data-allesgoed="' + esc(s.nr) + '">Alles goed</button></div>' +
+      s.rijen.map((r) => rijHtml(s, r)).join('') + '</section>').join('');
+    document.querySelectorAll('#krEind button').forEach((b) => b.classList.toggle('aan', b.dataset.eind === kr.eind));
+    tekenKrWo(); tekenKrTeller();
+  }
+  function tekenKrTeller() {
+    const alle = vinkRijen();
+    const gedaan = alle.filter((n) => kr.w[n] !== undefined).length;
+    $('krTeller').textContent = gedaan + ' van ' + alle.length + ' afgevinkt';
+    $('krTeller').classList.toggle('klaar', gedaan === alle.length);
+  }
+  function tekenKrWo() {
+    $('krWoGekozen').hidden = !kr.wo;
+    $('krWoZoek').hidden = !!kr.wo;
+    $('krWoKeuze').hidden = !!kr.wo;
+    if (kr.wo) $('krWoGekozen').innerHTML = '<div><b>' + esc(kr.wo.nr) + '</b> · ' + esc(kr.wo.klant || kr.wo.titel) + '</div><button class="weg" id="krWoWeg" aria-label="Andere werkorder">×</button>';
+  }
+  function zoekKrWo() {
+    const q = $('krWoZoek').value.trim().toLowerCase();
+    if (q.length < 2) { $('krWoKeuze').innerHTML = ''; return; }
+    const lijst = data.werkorders.filter((w) => (w.nr + ' ' + w.titel + ' ' + w.klant + ' ' + w.adres + ' ' + w.plaats).toLowerCase().indexOf(q.replace(/^w-?0*/, '')) >= 0).slice(0, 8);
+    $('krWoKeuze').innerHTML = lijst.map((w) => '<button class="keuze" data-krwo="' + esc(w.id) + '"><b>' + esc(w.nr) + '</b> · ' + esc(w.klant || w.titel) + (w.plaats ? ' <span class="code">' + esc(w.plaats) + '</span>' : '') + '</button>').join('') || '<div class="leeg">Niets gevonden.</div>';
+  }
+  function krTekenWis() {
+    const c = $('krTeken'), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.lineWidth = 2.4; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#1a1d20';
+    if (kr) kr.getekend = false;
+  }
+  function krPunt(e) { const r = $('krTeken').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+
+  function keuringGegevens() {
+    return KEURING.map((s) => ({
+      nr: s.nr, titel: s.titel, kolommen: s.b ? KOL_LANG_B : KOL_LANG_A,
+      rijen: s.rijen.map(([nr, oms, soort = 'v']) => ({
+        nr: nr, oms: oms, soort: soort,
+        keus: soort === 'v' || soort === 'vt' || soort === 'vw' ? (kr.w[nr] === undefined ? -1 : kr.w[nr]) : -1,
+        waarde: soort === 'k' ? (kr.w[nr] || '') : (kr.t[nr] || ''),
+        waar: (kr.waar[nr] || []).join(', '),
+      })),
+    }));
+  }
+  let krBevestig = 0;
+  let krNieuwBev = 0;
+  async function verstuurKeuring() {
+    bewaarKeuring();
+    if (!kr.kop.opdrachtgever && !kr.kop.park && !kr.wo) { toast('Vul in voor wie de keuring is (opdrachtgever of park)'); $('kr_opdrachtgever').focus(); return; }
+    if (!kr.eind) { toast('Kies het eindresultaat: goedgekeurd of afgekeurd'); $('krEind').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    const open = vinkRijen().filter((n) => kr.w[n] === undefined).length;
+    if (open && Date.now() - krBevestig > 8000) {
+      krBevestig = Date.now();
+      toast('Nog ' + open + ' onderdelen niet afgevinkt. Tik nog een keer op versturen om toch te versturen.');
+      return;
+    }
+    const r = await api(metSleutel({
+      actie: 'keuring', werkorder: kr.wo ? kr.wo.id : '', kop: kr.kop, datum: kr.datum, secties: keuringGegevens(),
+      bijzonderheden: kr.bijz, eindresultaat: kr.eind, handtekening: kr.getekend ? $('krTeken').toDataURL('image/png') : '',
+    }));
+    if (!r.ok) { toast(r.fout); return; }
+    try { localStorage.removeItem(KEURING_OPSLAG); } catch (e) { /* niets */ }
+    verwerkData(r);
+    laadKeuring();
+    krTekenWis();
+    window.scrollTo(0, 0);
+    toast('✔ ' + r.melding);
+  }
+  function tekenKeuringen() {
+    if (!$('krLijst')) return;
+    $('krLijst').innerHTML = (data.keuringen || []).map((k) => '<div class="boeking"><div class="info"><b>' + esc(k.klant || '-') + (k.plaats ? ' · ' + esc(k.plaats) : '') + '</b><div class="klein">' + esc(k.tijd) +
+      (data.kantoor ? ' · ' + esc(k.wie) : '') + '</div></div>' +
+      '<span class="status ' + (k.eind === 'Goedgekeurd' ? 'geboekt' : 'fout') + '">' + esc(k.eind) + '</span> ' +
+      (k.pdf ? '<button class="status geboekt pdfknop" data-pdf="keuring" data-id="' + esc(k.id) + '">PDF</button>' : '') + '</div>').join('') ||
+      '<div class="leeg">Nog geen keuringen verstuurd.</div>';
+  }
+  function koppelKeuring() {
+    laadKeuring();
+    KEURING_KOP.forEach(([k]) => $('kr_' + k).addEventListener('input', bewaarKeuring));
+    ['krDatum', 'krBijz'].forEach((id) => $(id).addEventListener('input', bewaarKeuring));
+    $('krSecties').addEventListener('click', (e) => {
+      const v = e.target.closest('[data-v]'), k = e.target.closest('[data-k]'), w = e.target.closest('[data-waar]'), a = e.target.closest('[data-allesgoed]');
+      if (v) { const nr = v.dataset.v, i = Number(v.dataset.i); if (kr.w[nr] === i) delete kr.w[nr]; else kr.w[nr] = i; }
+      else if (k) { const nr = k.dataset.k; kr.w[nr] = kr.w[nr] === k.dataset.waarde ? '' : k.dataset.waarde; }
+      else if (w) { const nr = w.dataset.waar, lijst = kr.waar[nr] || []; const p = lijst.indexOf(w.dataset.w); if (p >= 0) lijst.splice(p, 1); else lijst.push(w.dataset.w); kr.waar[nr] = lijst; }
+      else if (a) {
+        const s = KEURING.find((x) => x.nr === a.dataset.allesgoed);
+        s.rijen.forEach(([nr, , soort = 'v']) => { if ((soort === 'v' || soort === 'vt' || soort === 'vw') && kr.w[nr] === undefined) kr.w[nr] = 0; });
+      } else return;
+      const y = window.scrollY;
+      tekenKeuring(); bewaarKeuring();
+      window.scrollTo(0, y);
+    });
+    $('krSecties').addEventListener('input', (e) => {
+      const t = e.target.closest('[data-t]');
+      if (!t) return;
+      kr.t[t.dataset.t] = t.value;
+      t.closest('.krrij').classList.toggle('klaar', !!t.value || kr.w[t.dataset.t] !== undefined);
+      bewaarKeuring();
+    });
+    $('krEind').addEventListener('click', (e) => { const b = e.target.closest('[data-eind]'); if (b) { kr.eind = b.dataset.eind; tekenKeuring(); bewaarKeuring(); } });
+    $('krWoZoek').addEventListener('input', zoekKrWo);
+    $('krWoKeuze').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-krwo]');
+      if (!b) return;
+      const w = data.werkorders.find((x) => x.id === b.dataset.krwo);
+      if (!w) return;
+      kr.wo = { id: w.id, nr: w.nr, klant: w.klant, titel: w.titel };
+      if (!$('kr_opdrachtgever').value) $('kr_opdrachtgever').value = w.klant || '';
+      if (!$('kr_adres').value) $('kr_adres').value = w.adres || '';
+      if (!$('kr_postcode').value) $('kr_postcode').value = w.plaats || '';
+      const kavel = (w.titel || '').match(/kavel\s*:?\s*([\w-]+)/i);
+      if (kavel && !$('kr_plaats').value) $('kr_plaats').value = kavel[1];
+      if (!$('kr_park').value) { const p = (w.titel || '').split(/\s+-\s+/)[0].trim(); if (p && p !== w.titel) $('kr_park').value = p; }
+      $('krWoZoek').value = ''; $('krWoKeuze').innerHTML = '';
+      tekenKrWo(); bewaarKeuring();
+    });
+    $('krWoGekozen').addEventListener('click', (e) => { if (e.target.id === 'krWoWeg') { kr.wo = null; tekenKrWo(); bewaarKeuring(); } });
+    $('knopKrSpreek').addEventListener('click', () => startLuisteren({ vak: 'krBijz', tip: 'krTip', knop: 'knopKrSpreek', scheiding: '. ', bewaar: bewaarKeuring }));
+    const c = $('krTeken');
+    c.addEventListener('pointerdown', (e) => { e.preventDefault(); krTekent = true; c.setPointerCapture(e.pointerId); const [px, py] = krPunt(e); const x = c.getContext('2d'); x.beginPath(); x.moveTo(px, py); x.lineTo(px + 0.1, py + 0.1); x.stroke(); kr.getekend = true; });
+    c.addEventListener('pointermove', (e) => { if (!krTekent) return; e.preventDefault(); const [px, py] = krPunt(e); const x = c.getContext('2d'); x.lineTo(px, py); x.stroke(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => c.addEventListener(t, () => { krTekent = false; }));
+    $('krTekenWis').addEventListener('click', krTekenWis);
+    $('knopKrNieuw').addEventListener('click', () => {
+      if (Date.now() - krNieuwBev < 8000) { krNieuwBev = 0; try { localStorage.removeItem(KEURING_OPSLAG); } catch (e) { /* niets */ } laadKeuring(); krTekenWis(); window.scrollTo(0, 0); toast('Leeg formulier'); return; }
+      krNieuwBev = Date.now(); toast('Tik nog een keer om alles te wissen en opnieuw te beginnen');
+    });
+    $('knopKrVerstuur').addEventListener('click', verstuurKeuring);
+  }
+
   /* ---------- bus ---------- */
   function tekenBus() {
     $('busKop').textContent = data.bus ? 'Voorraad ' + data.bus : 'Mijn bus';
@@ -704,6 +903,7 @@
     koppelRegels('regels', { lijst: () => regels, na: () => { tekenRegels(); bewaarConcept(); } });
     koppelRegels('opRegels', { lijst: () => op.regels, na: () => { tekenOpRegels(); bewaarOpname(); } });
     koppelOpname();
+    koppelKeuring();
     $('vensterDicht').addEventListener('click', () => { $('venster').hidden = true; });
     $('vensterZoek').addEventListener('input', zoekVenster);
     $('vensterLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-kies]'); if (b) kies(JSON.parse(b.dataset.kies)); });

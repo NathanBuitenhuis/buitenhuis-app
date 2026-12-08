@@ -158,3 +158,28 @@ textarea { resize: vertical; }
 .vragen ul { margin: 4px 0 0; padding-left: 20px; }
 #knopOpUitwerken { margin-top: 8px; width: 100%; }
 #knopOpZoek { width: 100%; margin-top: 6px; }
+
+/* keuring */
+.scherm.breed { max-width: 960px; }
+.krteller { position: sticky; top: 56px; z-index: 4; background: var(--antraciet); color: #fff; border-radius: 99px; padding: 6px 14px; font-weight: 700; font-size: 14px; display: inline-block; }
+.krteller.klaar { background: var(--groen); }
+.krvelden { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); column-gap: 12px; }
+.krkop { display: flex; align-items: center; justify-content: space-between; }
+.krkop h2 { margin-bottom: 4px; }
+.krrij { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--lijn); border-radius: 12px; padding: 8px 10px; margin-bottom: 6px; }
+.krrij.klaar { border-color: #b9dcc7; background: #f6fbf8; }
+.krlabel { flex: 1 1 200px; font-weight: 600; }
+.krnr { display: inline-block; min-width: 36px; color: var(--zacht); font-weight: 400; font-size: 14px; }
+.krknoppen { display: flex; gap: 6px; flex: 1 1 420px; }
+.krv, .krk { flex: 1; min-height: 52px; border: 2px solid var(--lijn); border-radius: 10px; background: var(--grijs); font: inherit; font-size: 14px; font-weight: 600; color: var(--tekst); padding: 4px; touch-action: manipulation; }
+.krk.klein { min-height: 40px; flex: 0 1 auto; padding: 4px 12px; }
+.krv.aan.k0, .krk.aan { background: var(--groen); border-color: var(--groen); color: #fff; }
+.krv.aan.k1 { background: var(--rood); border-color: var(--rood); color: #fff; }
+.krv.aan.k2 { background: var(--oranje); border-color: var(--oranje); color: #fff; }
+.krv.aan.k3 { background: #2f7fb8; border-color: #2f7fb8; color: #fff; }
+.krtekst { flex: 1 1 200px; margin: 0; }
+.krtekst.kort { flex: 0 1 120px; }
+.krwaar { display: flex; gap: 6px; flex-basis: 100%; justify-content: flex-end; }
+.krgoed.aan { background: var(--groen); color: #fff; border-color: var(--groen); }
+.krfout.aan { background: var(--rood); color: #fff; border-color: var(--rood); }
+.status.fout { background: #fdf1ef; color: var(--rood); }

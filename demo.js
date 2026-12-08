@@ -35,6 +35,7 @@
   const boekingen = [];
   const werkbonnen = [];
   const opnames = [];
+  const keuringen = [];
   const iso = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
   const PLAN = [
     { datum: iso(0), start: '08:00', eind: '10:00', mwId: '18', wie: 'Joas', wo: '1', nr: 'W-09001', klant: 'Voorbeeldpark', adres: 'Kavel 12, Apeldoorn', oms: 'Onderhoud cv-ketel, sleutel bij receptie' },
@@ -76,6 +77,7 @@
       planning: PLAN.filter((p) => kantoor || p.wie === m.naam),
       werkbonnen: werkbonnen.filter((b) => kantoor || b.wie === m.naam).slice().reverse(),
       opnames: opnames.filter((o) => kantoor || o.wie === m.naam).slice().reverse(),
+      keuringen: keuringen.filter((k) => kantoor || k.wie === m.naam).slice().reverse(),
       werkorders: WO.map((w) => Object.assign({ mijn: w.mensen.toLowerCase().indexOf(m.naam.toLowerCase()) >= 0 }, w)),
       mijnBus: vr(m.bus ? m : { bus: '-' }),
       laag: vr(kantoor ? null : m).filter((v) => v.min > 0 && v.aantal < v.min),
@@ -142,6 +144,12 @@
       const w = WO.find((x) => x.id === req.werkorder);
       opnames.push({ id: 'OP-' + opnames.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, nr: w ? w.nr : '', klant: w ? w.klant : req.klant || req.adres, uren: req.uren, pdf: '', status: 'nieuw' });
       return Object.assign(data(m), { melding: 'Opname ' + (w ? w.klant : req.klant || req.adres) + ' is naar kantoor gestuurd' });
+    }
+    if (req.actie === 'keuring') {
+      if (!req.eindresultaat) return { ok: false, fout: 'Kies het eindresultaat.' };
+      keuringen.push({ id: 'KR-' + keuringen.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, klant: req.kop.opdrachtgever || req.kop.park, plaats: req.kop.plaats, eind: req.eindresultaat, pdf: '' });
+      window.LAATSTE_KEURING = req;
+      return Object.assign(data(m), { melding: 'Keuring is opgeslagen' });
     }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);
