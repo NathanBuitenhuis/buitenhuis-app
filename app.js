@@ -603,6 +603,16 @@
 
   /* ---------- geboekt ---------- */
   function tekenGeboekt() {
+    // Klussen van vandaag (en anders de eerstvolgende dag) zonder werkbon, om direct een werkbon te starten.
+    const gedaan = {};
+    (data.werkbonnen || []).forEach((b) => { gedaan[b.wo] = true; });
+    const plan = (data.planning || []).map((p, i) => Object.assign({ i: i }, p)).filter((p) => p.wo && !gedaan[p.wo]);
+    const dag = plan.length ? (plan.some((p) => p.datum === data.vandaag) ? data.vandaag : plan[0].datum) : '';
+    const klussen = plan.filter((p) => p.datum === dag).slice(0, 10);
+    $('bonKlussen').innerHTML = klussen.map((p) => '<button class="kaart plan" data-plan="' + p.i + '"><div class="wonr">' + esc(dagNaam(p.datum)) + ' · ' + esc(p.start) + (p.nr ? ' · ' + esc(p.nr) : '') + (data.kantoor && p.wie ? ' · ' + esc(p.wie) : '') + '</div>' +
+      '<div class="t">' + esc(p.klant || 'Geen klant') + '</div><div class="klein">' + esc(p.adres) + '</div></button>').join('') ||
+      '<div class="leeg">Geen klussen uit de planning zonder werkbon. Tik hieronder op <b>Andere klus zoeken</b>.</div>';
+    $('geboektBlok').hidden = !data.boekingen.length;
     $('bonLijst').innerHTML = (data.werkbonnen || []).map((b) => '<div class="boeking"><div class="info"><b>' + esc(b.nr) + ' · ' + esc(b.klant) + '</b><div class="klein">' + esc(b.tijd) + ' · ' + esc(urenTekst(b.uren)) + (data.kantoor ? ' · ' + esc(b.wie) : '') + (b.klaar === 'nee' ? ' · <b>moet terug</b>' : '') + '</div></div>' +
       (b.status === 'in Bouwmakers' ? '<span class="status geboekt">in Bouwmakers</span> ' : '') + (b.pdf ? '<a class="status geboekt" href="' + esc(b.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '<span class="status nieuw">verstuurd</span>') + '</div>').join('') ||
       '<div class="leeg">Nog geen werkbonnen verstuurd.</div>';
@@ -652,6 +662,8 @@
     $('knopUit').addEventListener('click', () => { wis(); data = null; toonLogin(); });
     $('knopTerug').addEventListener('click', () => { stopLuisteren(); bewaarConcept(); toon(geschiedenis.filter((x) => x !== 'Wo').pop() || 'Planning'); });
     $('planLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
+    $('bonKlussen').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
+    $('knopBonZoek').addEventListener('click', () => { toon('Lijst'); $('zoekWo').focus(); });
     $('knopWerkSpreek').addEventListener('click', () => startLuisteren({ vak: 'werk', tip: 'werkTip', knop: 'knopWerkSpreek', scheiding: '. ', klaar: () => maakNetjes(true) }));
     $('knopNetjes').addEventListener('click', () => maakNetjes(false));
     $('knopOrigineel').addEventListener('click', origineelTerug);
