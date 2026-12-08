@@ -154,7 +154,8 @@
       return Object.assign(data(m), { melding: 'Keuring is opgeslagen' + (req.mailen ? ' en gemaild naar ' + req.kop.email : '') });
     }
     if (req.actie === 'klanten') {
-      return { ok: true, klanten: [['Buitenhuis', 'info@buitenhuisrecreatietechniek.nl', '', 'Wilmersdorf 14', '7327 AC Apeldoorn'], ['Jansen', 'jansen@example.nl', '06 12345678', 'Dorpsstraat 1', '1234 AB Ergens']] };
+      const q = String(req.q || '').toLowerCase();
+      return { ok: true, klanten: [['Buitenhuis', 'info@buitenhuisrecreatietechniek.nl', '', 'Wilmersdorf 14', '7327 AC Apeldoorn'], ['Jansen', 'jansen@example.nl', '06 12345678', 'Dorpsstraat 1', '1234 AB Ergens']].filter((k) => k[0].toLowerCase().indexOf(q) >= 0) };
     }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);

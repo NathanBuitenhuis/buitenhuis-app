@@ -56,7 +56,6 @@
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
     if (!terug) geschiedenis.push(naam);
     if (naam === 'Keuring' && kr && !kr.getekend) setTimeout(krTekenWis, 30);
-    if (naam === 'Keuring') laadKlanten();
     window.scrollTo(0, 0);
   }
 
@@ -712,27 +711,26 @@
   }
   let krBevestig = 0;
   let krNieuwBev = 0;
-  // Klantenlijst uit Bouwmakers: één keer per sessie ophalen, voor het invullen van opdrachtgever/e-mail.
-  let klanten = null, klantenBezig = false;
-  async function laadKlanten() {
-    if (klanten || klantenBezig) return;
-    klantenBezig = true;
-    const r = await api(metSleutel({ actie: 'klanten' }), true);
-    klantenBezig = false;
-    if (!r || !r.ok) return;
-    klanten = r.klanten || [];
-    const gezien = {};
-    $('krKlanten').innerHTML = klanten.filter((k) => { const n = k[0].toLowerCase(); if (gezien[n]) return false; gezien[n] = 1; return true; })
-      .map((k) => '<option value="' + esc(k[0]) + '">' + esc([k[1], k[4]].filter(String).join(' · ')) + '</option>').join('');
+  // Klanten zoeken in de klantenlijst uit Bouwmakers (via Google), voor opdrachtgever + e-mail.
+  let klantTreffers = [], klantTimer = 0, klantVraag = 0;
+  function zoekKlant() {
+    clearTimeout(klantTimer);
+    const q = $('kr_opdrachtgever').value.trim();
+    if (q.length < 2) { $('krKlantKeuze').hidden = true; return; }
+    klantTimer = setTimeout(async () => {
+      const nr = ++klantVraag;
+      const r = await api(metSleutel({ actie: 'klanten', q: q }), true);
+      if (nr !== klantVraag || !r || !r.ok) return;
+      klantTreffers = r.klanten || [];
+      $('krKlantKeuze').innerHTML = klantTreffers.map((k, i) => '<button type="button" data-klant="' + i + '"><b>' + esc(k[0]) + '</b><span>' + esc([k[1], k[4]].filter(String).join(' · ')) + '</span></button>').join('');
+      $('krKlantKeuze').hidden = !klantTreffers.length || document.activeElement !== $('kr_opdrachtgever');
+    }, 350);
   }
-  function vulKlant(naam) {
-    if (!klanten || !naam) return false;
-    const n = naam.trim().toLowerCase();
-    const k = klanten.find((x) => x[0].toLowerCase() === n && x[1]) || klanten.find((x) => x[0].toLowerCase() === n);
-    if (!k) return false;
-    [['kr_email', k[1]], ['kr_telefoon', k[2]], ['kr_adres', k[3]], ['kr_postcode', k[4]]].forEach(([id, v]) => { if (v && !$(id).value) $(id).value = v; });
+  function vulKlant(k, overschrijf) {
+    $('kr_opdrachtgever').value = k[0];
+    [['kr_email', k[1]], ['kr_telefoon', k[2]], ['kr_adres', k[3]], ['kr_postcode', k[4]]].forEach(([id, v]) => { if (v && (overschrijf || !$(id).value)) $(id).value = v; });
+    $('krKlantKeuze').hidden = true;
     bewaarKeuring();
-    return true;
   }
   function tekenKrMail() {
     $('knopKrMail').disabled = !data || !data.mail;
@@ -777,8 +775,10 @@
   let krMailBev = { id: '', t: 0 };
   function koppelKeuring() {
     laadKeuring();
-    $('kr_opdrachtgever').addEventListener('change', (e) => vulKlant(e.target.value));
-    $('kr_opdrachtgever').addEventListener('input', (e) => { if (klanten && klanten.some((k) => k[0] === e.target.value)) vulKlant(e.target.value); });
+    $('kr_opdrachtgever').addEventListener('input', zoekKlant);
+    $('kr_opdrachtgever').addEventListener('blur', () => setTimeout(() => { $('krKlantKeuze').hidden = true; }, 250));
+    $('krKlantKeuze').addEventListener('pointerdown', (e) => e.preventDefault());
+    $('krKlantKeuze').addEventListener('click', (e) => { const b = e.target.closest('[data-klant]'); if (b) vulKlant(klantTreffers[Number(b.dataset.klant)], true); });
     $('knopKrMail').addEventListener('click', () => verstuurKeuring(true));
     $('krLijst').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-krmail]');
@@ -828,7 +828,6 @@
       if (kavel && !$('kr_plaats').value) $('kr_plaats').value = kavel[1];
       if (!$('kr_park').value) { const p = (w.titel || '').split(/\s+-\s+/)[0].trim(); if (p && p !== w.titel) $('kr_park').value = p; }
       $('krWoZoek').value = ''; $('krWoKeuze').innerHTML = '';
-      vulKlant($('kr_opdrachtgever').value);
       tekenKrWo(); bewaarKeuring();
     });
     $('krWoGekozen').addEventListener('click', (e) => { if (e.target.id === 'krWoWeg') { kr.wo = null; tekenKrWo(); bewaarKeuring(); } });

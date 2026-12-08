@@ -183,3 +183,10 @@ textarea { resize: vertical; }
 .krgoed.aan { background: var(--groen); color: #fff; border-color: var(--groen); }
 .krfout.aan { background: var(--rood); color: #fff; border-color: var(--rood); }
 .status.fout { background: #fdf1ef; color: var(--rood); }
+
+.krklant { position: relative; }
+.krsuggest { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; margin-top: 4px; background: #fff; border: 1px solid #d3d7db; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.14); max-height: 340px; overflow: auto; }
+.krsuggest button { display: block; width: 100%; text-align: left; padding: 12px 14px; border: 0; border-bottom: 1px solid #eef0f2; background: none; font: inherit; color: inherit; }
+.krsuggest button:last-child { border-bottom: 0; }
+.krsuggest button:active { background: #fff3e6; }
+.krsuggest button span { display: block; font-size: 13px; color: #6b7176; margin-top: 2px; }
