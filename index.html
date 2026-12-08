@@ -178,6 +178,54 @@
     <div id="opLijst"></div>
   </main>
 
+  <!-- Keuring stacaravan / chalet -->
+  <main id="schermKeuring" class="scherm breed" hidden>
+    <div class="kbalk" id="kBalk">
+      <div class="kteller"><span id="kTeller"></span><div class="kvoortgang"><div id="kBalkVol"></div></div></div>
+      <div class="knaar" id="kNaar"><button type="button" data-naar="1">1</button><button type="button" data-naar="2">2</button><button type="button" data-naar="3">3</button><button type="button" data-naar="4">4</button><button type="button" data-naar="5">5</button><button type="button" data-naar="6">6</button><button type="button" data-naar="7">7</button><button type="button" data-naar="eind" class="breedknop">Einde</button></div>
+    </div>
+
+    <section class="blok">
+      <h2>Keuring stacaravan / chalet</h2>
+      <label class="klein-label">Werkorder <span class="zacht">(mag, vult klantgegevens alvast in)</span></label>
+      <input id="kWoZoek" class="zoek" type="search" placeholder="Zoek werkorder, klant of park">
+      <div id="kWoKeuze" class="keuzes"></div>
+      <div id="kWoGekozen" class="opgekozen" hidden></div>
+      <div id="kKop" class="kkop"></div>
+    </section>
+
+    <div id="kDelen"></div>
+
+    <section class="blok">
+      <h2>Bijzonderheden</h2>
+      <button type="button" id="kBijzSpreek" class="keusknop klein kbijzknop"><span>🎤</span>Inspreken</button>
+      <p id="kBijzTip" class="tip" hidden>🎤 Tik op het microfoontje van je toetsenbord en praat. Klaar? Tik nog een keer op het microfoontje.</p>
+      <textarea id="kBijz" rows="4" placeholder="Bijvoorbeeld: gasslang 2019, volgend jaar vervangen. Kitnaad badkamer laat los."></textarea>
+    </section>
+
+    <section class="blok" id="kEindBlok">
+      <h2>Eindresultaat</h2>
+      <div class="keus2" id="kEind">
+        <button type="button" class="keusknop keind-goed" data-eind="goed"><span>✔</span>Goedgekeurd</button>
+        <button type="button" class="keusknop keind-af" data-eind="af"><span>✕</span>Afgekeurd</button>
+      </div>
+      <label>Monteur<input id="kMonteur" autocapitalize="words"></label>
+      <label class="klein-label">Paraaf monteur</label>
+      <canvas id="kParaaf" class="teken kparaaf"></canvas>
+      <div class="tekenonder"><span class="klein">Teken met je vinger of pen</span><button type="button" id="kParaafWis" class="tekstknop">Wissen</button></div>
+      <p class="klein knoot">Deze keuring is een momentopname. Er kunnen geen rechten worden ontleend aan de keuring.</p>
+    </section>
+
+    <button id="kVerstuur" class="hoofdknop groen">Keuring opslaan en versturen</button>
+    <div class="keus2 konder">
+      <button type="button" id="kPdfNu" class="tweede">📄 PDF / afdrukken</button>
+      <button type="button" id="kNieuw" class="tweede">Opnieuw beginnen</button>
+    </div>
+
+    <h2>Keuringen op deze tablet</h2>
+    <div id="kLijst"></div>
+  </main>
+
   <!-- Mijn bus -->
   <main id="schermBus" class="scherm" hidden>
     <h1 id="busKop">Mijn bus</h1>
@@ -243,15 +291,18 @@
     <button data-tab="Lijst"><span>📋</span>Werkorders</button>
     <button data-tab="Geboekt"><span>📝</span>Werkbonnen</button>
     <button data-tab="Opname"><span>🔎</span>Opname</button>
+    <button data-tab="Keuring"><span>☑️</span>Keuring</button>
     <button data-tab="Bus"><span>🚐</span>Bus</button>
     <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
   </nav>
 
   <div id="laden" class="laden" hidden><div class="spinner"></div></div>
   <div id="toast" class="toast" hidden></div>
+  <div id="keuringPrint" class="keuringprint" hidden></div>
 
   <script src="config.js"></script>
   <script src="demo.js"></script>
   <script src="app.js"></script>
+  <script src="keuring.js"></script>
 </body>
 </html>

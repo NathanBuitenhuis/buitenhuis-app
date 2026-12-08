@@ -46,16 +46,17 @@
   }
 
   /* ---------- schermen ---------- */
-  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Bus', 'Geboekt', 'Voorraad'];
+  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad'];
   function toon(naam, terug) {
     SCHERMEN.forEach((s) => { $('scherm' + s).hidden = s !== naam; });
     $('tabs').hidden = naam === 'Login';
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
     $('knopTerug').hidden = naam !== 'Wo';
-    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Voorraad: 'Voorraad', Login: 'Werkbonnen' }[naam];
+    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Keuring: 'Keuring', Voorraad: 'Voorraad', Login: 'Werkbonnen' }[naam];
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
     if (!terug) geschiedenis.push(naam);
     window.scrollTo(0, 0);
+    if (naam === 'Keuring' && window.BH_KEURING) window.BH_KEURING.open(); // keuring.js
   }
 
   function toonLogin(fout) {
@@ -743,6 +744,9 @@
       verwerkData(r); toast(r.melding); $('tlAantal').value = ''; $('tlMin').value = ''; $('tlArtZoek').value = ''; gekozen.tl = null;
     });
   }
+
+  // Voor keuring.js (losse tab): server, ingelogde gegevens en meldingen.
+  window.BH = { api: api, metSleutel: metSleutel, toast: toast, data: () => data, verwerk: verwerkData };
 
   async function start() {
     koppel();

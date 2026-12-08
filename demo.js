@@ -153,6 +153,11 @@
       werkbonnen.push({ id: 'WB-' + werkbonnen.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, wo: w.id, nr: w.nr, klant: w.klant, uren: req.uren, klaar: req.klaar, pdf: '', status: 'nieuw' });
       return Object.assign(data(m), { melding: 'Werkbon ' + w.nr + ' is naar kantoor gestuurd' });
     }
+    if (req.actie === 'keuring') {
+      const k = req.kop || {};
+      if (!String(k.park || k.opdrachtgever || k.adres || '').trim()) return { ok: false, fout: 'Vul in voor welk park of welke opdrachtgever de keuring is.' };
+      return Object.assign(data(m), { melding: 'Keuring ' + (k.park || k.opdrachtgever || k.adres) + (k.plaats ? ' ' + k.plaats : '') + ' is naar kantoor gestuurd' });
+    }
     if (req.actie === 'herstel') {
       const b = boekingen.find((x) => x.id === req.id);
       if (!b || b.status !== 'nieuw') return { ok: false, fout: 'Kan niet meer.' };
