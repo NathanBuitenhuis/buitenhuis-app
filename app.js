@@ -56,6 +56,7 @@
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
     if (!terug) geschiedenis.push(naam);
     if (naam === 'Keuring' && kr && !kr.getekend) setTimeout(krTekenWis, 30);
+    if (naam === 'Keuring') laadKlanten();
     window.scrollTo(0, 0);
   }
 
@@ -80,7 +81,7 @@
     $('busNaam').textContent = r.bus || 'geen bus';
     $('busNaam').hidden = !r.bus;
     $('tabVoorraad').hidden = !r.kantoor;
-    tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); tekenKeuringen(); if (r.kantoor) tekenVoorraad();
+    tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); tekenKeuringen(); tekenKrMail(); if (r.kantoor) tekenVoorraad();
   }
 
   /* ---------- werkorders ---------- */
@@ -618,7 +619,7 @@
       ['6.3f', 'Kachel: merk', 't'], ['6.3g', 'Kachel: type', 't'], ['6.3h', 'Kachel: bouwjaar', 't'], ['6.3i', 'Kachel: rookgasafvoer'], ['6.3j', 'Kachel: gasaansluiting']] },
     { nr: '7', titel: 'Interieur', b: true, rijen: [['7.1', 'Hang- en sluitwerk'], ['7.2', 'Plafond'], ['7.3', 'Vloer'], ['7.4', 'Kitnaden', 'vw'], ['7.5', 'Tegelwerk', 'vw'], ['7.6', 'Voegwerk', 'vw']] },
   ];
-  const KEURING_KOP = [['merk', 'Merk'], ['type', 'Type'], ['chassis', 'Chassisnr.'], ['park', 'Park'], ['plaats', 'Plaatsnr.'], ['opdrachtgever', 'Opdrachtgever'], ['adres', 'Adres'], ['postcode', 'Postcode & woonplaats'], ['telefoon', 'Telefoon']];
+  const KEURING_KOP = [['merk', 'Merk'], ['type', 'Type'], ['chassis', 'Chassisnr.'], ['park', 'Park'], ['plaats', 'Plaatsnr.'], ['opdrachtgever', 'Opdrachtgever'], ['adres', 'Adres'], ['postcode', 'Postcode & woonplaats'], ['telefoon', 'Telefoon'], ['email', 'E-mail klant']];
   const KEURING_OPSLAG = 'bh_keuring';
   let kr = null;          // keuring in de maak
   let krTekent = false;
@@ -711,8 +712,39 @@
   }
   let krBevestig = 0;
   let krNieuwBev = 0;
-  async function verstuurKeuring() {
+  // Klantenlijst uit Bouwmakers: één keer per sessie ophalen, voor het invullen van opdrachtgever/e-mail.
+  let klanten = null, klantenBezig = false;
+  async function laadKlanten() {
+    if (klanten || klantenBezig) return;
+    klantenBezig = true;
+    const r = await api(metSleutel({ actie: 'klanten' }), true);
+    klantenBezig = false;
+    if (!r || !r.ok) return;
+    klanten = r.klanten || [];
+    const gezien = {};
+    $('krKlanten').innerHTML = klanten.filter((k) => { const n = k[0].toLowerCase(); if (gezien[n]) return false; gezien[n] = 1; return true; })
+      .map((k) => '<option value="' + esc(k[0]) + '">' + esc([k[1], k[4]].filter(String).join(' · ')) + '</option>').join('');
+  }
+  function vulKlant(naam) {
+    if (!klanten || !naam) return false;
+    const n = naam.trim().toLowerCase();
+    const k = klanten.find((x) => x[0].toLowerCase() === n && x[1]) || klanten.find((x) => x[0].toLowerCase() === n);
+    if (!k) return false;
+    [['kr_email', k[1]], ['kr_telefoon', k[2]], ['kr_adres', k[3]], ['kr_postcode', k[4]]].forEach(([id, v]) => { if (v && !$(id).value) $(id).value = v; });
     bewaarKeuring();
+    return true;
+  }
+  function tekenKrMail() {
+    $('knopKrMail').disabled = !data || !data.mail;
+    $('krMailTip').hidden = !!(data && data.mail);
+  }
+  async function verstuurKeuring(mailen) {
+    bewaarKeuring();
+    mailen = mailen === true;
+    if (mailen) {
+      kr.kop.email = (kr.kop.email || '').replace(/\s+/g, '');
+      if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i.test(kr.kop.email)) { toast('Vul een goed e-mailadres van de klant in'); $('kr_email').focus(); return; }
+    }
     if (!kr.kop.opdrachtgever && !kr.kop.park && !kr.wo) { toast('Vul in voor wie de keuring is (opdrachtgever of park)'); $('kr_opdrachtgever').focus(); return; }
     if (!kr.eind) { toast('Kies het eindresultaat: goedgekeurd of afgekeurd'); $('krEind').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     const open = vinkRijen().filter((n) => kr.w[n] === undefined).length;
@@ -722,7 +754,7 @@
       return;
     }
     const r = await api(metSleutel({
-      actie: 'keuring', werkorder: kr.wo ? kr.wo.id : '', kop: kr.kop, datum: kr.datum, secties: keuringGegevens(),
+      actie: 'keuring', mailen: mailen, werkorder: kr.wo ? kr.wo.id : '', kop: kr.kop, datum: kr.datum, secties: keuringGegevens(),
       bijzonderheden: kr.bijz, eindresultaat: kr.eind, handtekening: kr.getekend ? $('krTeken').toDataURL('image/png') : '',
     }));
     if (!r.ok) { toast(r.fout); return; }
@@ -731,18 +763,33 @@
     laadKeuring();
     krTekenWis();
     window.scrollTo(0, 0);
-    toast('✔ ' + r.melding);
+    toast((r.waarschuwing ? '⚠ ' : '✔ ') + r.melding);
   }
   function tekenKeuringen() {
     if (!$('krLijst')) return;
     $('krLijst').innerHTML = (data.keuringen || []).map((k) => '<div class="boeking"><div class="info"><b>' + esc(k.klant || '-') + (k.plaats ? ' · ' + esc(k.plaats) : '') + '</b><div class="klein">' + esc(k.tijd) +
       (data.kantoor ? ' · ' + esc(k.wie) : '') + '</div></div>' +
       '<span class="status ' + (k.eind === 'Goedgekeurd' ? 'geboekt' : 'fout') + '">' + esc(k.eind) + '</span> ' +
-      (k.pdf ? '<button class="status geboekt pdfknop" data-pdf="keuring" data-id="' + esc(k.id) + '">PDF</button>' : '') + '</div>').join('') ||
+      (k.pdf ? '<button class="status geboekt pdfknop" data-pdf="keuring" data-id="' + esc(k.id) + '">PDF</button>' : '') +
+      (k.pdf && k.email && data.mail ? ' <button class="status ' + (k.gemaild ? 'geboekt' : 'nieuw') + ' pdfknop" data-krmail="' + esc(k.id) + '" data-email="' + esc(k.email) + '">' + (k.gemaild ? '✔ gemaild' : '✉ mail') + '</button>' : '') + '</div>').join('') ||
       '<div class="leeg">Nog geen keuringen verstuurd.</div>';
   }
+  let krMailBev = { id: '', t: 0 };
   function koppelKeuring() {
     laadKeuring();
+    $('kr_opdrachtgever').addEventListener('change', (e) => vulKlant(e.target.value));
+    $('kr_opdrachtgever').addEventListener('input', (e) => { if (klanten && klanten.some((k) => k[0] === e.target.value)) vulKlant(e.target.value); });
+    $('knopKrMail').addEventListener('click', () => verstuurKeuring(true));
+    $('krLijst').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-krmail]');
+      if (!b) return;
+      if (krMailBev.id !== b.dataset.krmail || Date.now() - krMailBev.t > 8000) { krMailBev = { id: b.dataset.krmail, t: Date.now() }; toast('Tik nog een keer om de PDF te mailen naar ' + b.dataset.email); return; }
+      krMailBev = { id: '', t: 0 };
+      const r = await api(metSleutel({ actie: 'keuringMail', id: b.dataset.krmail, email: b.dataset.email }));
+      if (!r || !r.ok) { toast((r && r.fout) || 'Mailen lukte niet'); return; }
+      verwerkData(r);
+      toast('✔ ' + r.melding);
+    });
     KEURING_KOP.forEach(([k]) => $('kr_' + k).addEventListener('input', bewaarKeuring));
     ['krDatum', 'krBijz'].forEach((id) => $(id).addEventListener('input', bewaarKeuring));
     $('krSecties').addEventListener('click', (e) => {
@@ -774,12 +821,14 @@
       if (!w) return;
       kr.wo = { id: w.id, nr: w.nr, klant: w.klant, titel: w.titel };
       if (!$('kr_opdrachtgever').value) $('kr_opdrachtgever').value = w.klant || '';
+      if (!$('kr_email').value && w.email) $('kr_email').value = w.email;
       if (!$('kr_adres').value) $('kr_adres').value = w.adres || '';
       if (!$('kr_postcode').value) $('kr_postcode').value = w.plaats || '';
       const kavel = (w.titel || '').match(/kavel\s*:?\s*([\w-]+)/i);
       if (kavel && !$('kr_plaats').value) $('kr_plaats').value = kavel[1];
       if (!$('kr_park').value) { const p = (w.titel || '').split(/\s+-\s+/)[0].trim(); if (p && p !== w.titel) $('kr_park').value = p; }
       $('krWoZoek').value = ''; $('krWoKeuze').innerHTML = '';
+      vulKlant($('kr_opdrachtgever').value);
       tekenKrWo(); bewaarKeuring();
     });
     $('krWoGekozen').addEventListener('click', (e) => { if (e.target.id === 'krWoWeg') { kr.wo = null; tekenKrWo(); bewaarKeuring(); } });
@@ -793,7 +842,7 @@
       if (Date.now() - krNieuwBev < 8000) { krNieuwBev = 0; try { localStorage.removeItem(KEURING_OPSLAG); } catch (e) { /* niets */ } laadKeuring(); krTekenWis(); window.scrollTo(0, 0); toast('Leeg formulier'); return; }
       krNieuwBev = Date.now(); toast('Tik nog een keer om alles te wissen en opnieuw te beginnen');
     });
-    $('knopKrVerstuur').addEventListener('click', verstuurKeuring);
+    $('knopKrVerstuur').addEventListener('click', () => verstuurKeuring(false));
   }
 
   /* ---------- bus ---------- */

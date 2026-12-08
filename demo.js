@@ -77,6 +77,7 @@
       planning: PLAN.filter((p) => kantoor || p.wie === m.naam),
       werkbonnen: werkbonnen.filter((b) => kantoor || b.wie === m.naam).slice().reverse(),
       opnames: opnames.filter((o) => kantoor || o.wie === m.naam).slice().reverse(),
+      mail: true,
       keuringen: keuringen.filter((k) => kantoor || k.wie === m.naam).slice().reverse(),
       werkorders: WO.map((w) => Object.assign({ mijn: w.mensen.toLowerCase().indexOf(m.naam.toLowerCase()) >= 0 }, w)),
       mijnBus: vr(m.bus ? m : { bus: '-' }),
@@ -147,9 +148,13 @@
     }
     if (req.actie === 'keuring') {
       if (!req.eindresultaat) return { ok: false, fout: 'Kies het eindresultaat.' };
-      keuringen.push({ id: 'KR-' + keuringen.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, klant: req.kop.opdrachtgever || req.kop.park, plaats: req.kop.plaats, eind: req.eindresultaat, pdf: '' });
+      if (req.mailen && !req.kop.email) return { ok: false, fout: 'Vul het e-mailadres van de klant in om te mailen.' };
+      keuringen.push({ email: req.kop.email || '', gemaild: req.mailen ? 'ja' : '', id: 'KR-' + keuringen.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, klant: req.kop.opdrachtgever || req.kop.park, plaats: req.kop.plaats, eind: req.eindresultaat, pdf: '' });
       window.LAATSTE_KEURING = req;
-      return Object.assign(data(m), { melding: 'Keuring is opgeslagen' });
+      return Object.assign(data(m), { melding: 'Keuring is opgeslagen' + (req.mailen ? ' en gemaild naar ' + req.kop.email : '') });
+    }
+    if (req.actie === 'klanten') {
+      return { ok: true, klanten: [['Buitenhuis', 'info@buitenhuisrecreatietechniek.nl', '', 'Wilmersdorf 14', '7327 AC Apeldoorn'], ['Jansen', 'jansen@example.nl', '06 12345678', 'Dorpsstraat 1', '1234 AB Ergens']] };
     }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);
