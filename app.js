@@ -9,7 +9,7 @@
   let data = null;
   let wo = null;          // gekozen werkorder
   let regels = [];        // te boeken regels
-  let vensterDoel = null; // index van regel die gewisseld wordt (of -1 = nieuw)
+  let vensterDoel = null; // { lijst: () => array, i: index of -1 = nieuw, na: () => opnieuw tekenen }
   let gekozen = { vr: null, tl: null };
   let bon = null;         // werkbon in de maak: { uren, klaar, fotos[], getekend }
   let geschiedenis = [];
@@ -46,13 +46,13 @@
   }
 
   /* ---------- schermen ---------- */
-  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Bus', 'Geboekt', 'Voorraad'];
+  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Bus', 'Geboekt', 'Voorraad'];
   function toon(naam, terug) {
     SCHERMEN.forEach((s) => { $('scherm' + s).hidden = s !== naam; });
     $('tabs').hidden = naam === 'Login';
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
     $('knopTerug').hidden = naam !== 'Wo';
-    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Voorraad: 'Voorraad', Login: 'Werkbonnen' }[naam];
+    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Voorraad: 'Voorraad', Login: 'Werkbonnen' }[naam];
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
     if (!terug) geschiedenis.push(naam);
     window.scrollTo(0, 0);
@@ -79,7 +79,7 @@
     $('busNaam').textContent = r.bus || 'geen bus';
     $('busNaam').hidden = !r.bus;
     $('tabVoorraad').hidden = !r.kantoor;
-    tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); if (r.kantoor) tekenVoorraad();
+    tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); if (r.kantoor) tekenVoorraad();
   }
 
   /* ---------- werkorders ---------- */
@@ -264,7 +264,14 @@
     leegAchterElkaar = 0;
     wilLuisteren = true;
     $(doel.tip).hidden = false;
-    $(doel.tip).textContent = 'Praat maar, ik luister. Tik op Stop als je klaar bent.';
+    const begon = Date.now();
+    const klok = () => { const s = Math.round((Date.now() - begon) / 1000); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); };
+    $(doel.tip).textContent = '🔴 Ik luister (0:00). Praat maar, pauzeren mag. Tik op Stop als je klaar bent.';
+    clearInterval(startLuisteren.klok);
+    startLuisteren.klok = setInterval(() => {
+      if (!wilLuisteren) { clearInterval(startLuisteren.klok); return; }
+      $(doel.tip).textContent = '🔴 Ik luister (' + klok() + '). Praat maar, pauzeren mag. Tik op Stop als je klaar bent.';
+    }, 1000);
     zetMic(true);
     sessie();
   }
@@ -315,8 +322,9 @@
   function klaarMetLuisteren(doel) {
     wilLuisteren = false;
     zetMic(false);
-    if ($(doel.tip).textContent.indexOf('ik luister') >= 0) $(doel.tip).hidden = true;
-    bewaarConcept();
+    clearInterval(startLuisteren.klok);
+    if ($(doel.tip).textContent.indexOf('Ik luister') >= 0) { if (doel.tipNa) $(doel.tip).textContent = doel.tipNa; else $(doel.tip).hidden = true; }
+    if (doel.bewaar) doel.bewaar(); else bewaarConcept();
     if (doel.klaar) doel.klaar();
   }
 
@@ -376,12 +384,14 @@
     tekenRegels(); bewaarConcept();
   }
 
-  function tekenRegels() {
-    $('regels').innerHTML = regels.map((r, i) => {
-      const cls = !r.id ? 'onbekend' : r.zeker === 'laag' ? 'twijfel' : '';
-      const naam = r.id ? esc(r.oms) + ' <span class="code">' + esc(r.code) + '</span>' : 'Niet gevonden: kies een artikel';
+  function tekenRegels() { $('regels').innerHTML = regelHtml(regels, false); }
+  // vrij = opname: iets dat niet in de artikellijst staat mag gewoon blijven staan (kantoor zoekt het op).
+  function regelHtml(lijst, vrij) {
+    return lijst.map((r, i) => {
+      const cls = !r.id ? (vrij ? 'vrij' : 'onbekend') : r.zeker === 'laag' ? 'twijfel' : '';
+      const naam = r.id ? esc(r.oms) + ' <span class="code">' + esc(r.code) + '</span>' : vrij ? esc(r.gezegd) + ' <span class="code">niet in lijst</span>' : 'Niet gevonden: kies een artikel';
       return '<div class="regel ' + cls + '"><div class="boven"><div class="oms">' + naam +
-        (r.gezegd ? '<div class="gezegd">Gezegd: "' + esc(r.gezegd) + '"</div>' : '') + '</div>' +
+        (r.gezegd && (r.id || !vrij) ? '<div class="gezegd">Gezegd: "' + esc(r.gezegd) + '"</div>' : '') + '</div>' +
         '<button class="weg" data-weg="' + i + '" aria-label="Verwijderen">×</button></div>' +
         '<div class="onder"><button class="stap" data-min="' + i + '">−</button><input class="aantal" inputmode="decimal" data-aantal="' + i + '" value="' + getal(r.aantal) + '">' +
         '<button class="stap" data-plus="' + i + '">+</button><span class="eenheid">' + esc(r.eenheid || '') + '</span>' +
@@ -390,9 +400,10 @@
   }
 
   /* ---------- artikel kiezen ---------- */
-  function openVenster(i) {
-    vensterDoel = i;
-    $('vensterZoek').value = i >= 0 && regels[i].gezegd ? regels[i].gezegd : '';
+  function openVenster(i, doel) {
+    vensterDoel = Object.assign({ lijst: () => regels, na: () => { tekenRegels(); bewaarConcept(); } }, doel || {}, { i: i });
+    const L = vensterDoel.lijst();
+    $('vensterZoek').value = i >= 0 && L[i].gezegd ? L[i].gezegd : '';
     $('venster').hidden = false;
     zoekVenster();
     $('vensterZoek').focus();
@@ -409,10 +420,175 @@
     }, 250);
   }
   function kies(a) {
-    if (vensterDoel >= 0) Object.assign(regels[vensterDoel], { id: a.id, code: a.code, oms: a.oms, eenheid: a.eenheid, zeker: 'hoog' });
-    else regels.push({ id: a.id, code: a.code, oms: a.oms, eenheid: a.eenheid, aantal: 1, zeker: 'hoog', gezegd: '' });
+    const L = vensterDoel.lijst();
+    if (vensterDoel.i >= 0) Object.assign(L[vensterDoel.i], { id: a.id, code: a.code, oms: a.oms, eenheid: a.eenheid, zeker: 'hoog', handmatig: true });
+    else L.push({ id: a.id, code: a.code, oms: a.oms, eenheid: a.eenheid, aantal: 1, zeker: 'hoog', gezegd: '', handmatig: true });
     $('venster').hidden = true;
-    tekenRegels(); bewaarConcept();
+    vensterDoel.na();
+  }
+
+  /* ---------- materiaalregels (werkbon en opname) ---------- */
+  function koppelRegels(elId, doel) {
+    $(elId).addEventListener('click', (e) => {
+      const t = e.target, L = doel.lijst();
+      if (t.dataset.weg !== undefined) { L.splice(Number(t.dataset.weg), 1); doel.na(); }
+      else if (t.dataset.min !== undefined) { const r = L[t.dataset.min]; r.aantal = Math.max(0, Number(r.aantal) - 1); doel.na(); }
+      else if (t.dataset.plus !== undefined) { const r = L[t.dataset.plus]; r.aantal = Number(r.aantal) + 1; doel.na(); }
+      else if (t.dataset.wissel !== undefined) openVenster(Number(t.dataset.wissel), doel);
+    });
+    $(elId).addEventListener('change', (e) => {
+      const i = e.target.dataset.aantal;
+      if (i !== undefined) { const n = Number(String(e.target.value).replace(',', '.')); doel.lijst()[i].aantal = isNaN(n) ? 1 : n; doel.na(); }
+    });
+  }
+
+  /* ---------- opname (voor een offerte) ---------- */
+  const OPNAME = 'bh_opname';
+  let op = null;
+  let opEigen = '';
+  function legeOpname() {
+    return { wie: 'klant', wo: null, klant: '', adres: '', tel: '', tekst: '', oms: '', regels: [], uren: 0, personen: 1, vragen: [], bron: '', uitgewerkt: false, fotos: [] };
+  }
+  function laadOpname() {
+    let c = null;
+    try { c = JSON.parse(localStorage.getItem(OPNAME) || 'null'); } catch (e) { c = null; }
+    op = Object.assign(legeOpname(), c || {}, { fotos: [] });
+    $('opKlant').value = op.klant; $('opAdres').value = op.adres; $('opTel').value = op.tel;
+    $('opTekst').value = op.tekst; $('opOms').value = op.oms;
+    tekenOpname();
+  }
+  function bewaarOpname() {
+    if (!op) return;
+    op.klant = $('opKlant').value; op.adres = $('opAdres').value; op.tel = $('opTel').value;
+    op.tekst = $('opTekst').value; op.oms = $('opOms').value;
+    const kopie = Object.assign({}, op, { fotos: [] });
+    try { localStorage.setItem(OPNAME, JSON.stringify(kopie)); } catch (e) { /* vol */ }
+  }
+  function tekenOpname() {
+    document.querySelectorAll('#opWieKeus button').forEach((b) => b.classList.toggle('gekozen', b.dataset.wie === op.wie));
+    $('opKlantVak').hidden = op.wie !== 'klant';
+    $('opWoVak').hidden = op.wie !== 'wo';
+    $('opWoGekozen').hidden = !op.wo;
+    $('opWoZoek').hidden = !!op.wo;
+    $('opWoKeuze').hidden = !!op.wo;
+    if (op.wo) $('opWoGekozen').innerHTML = '<div><b>' + esc(op.wo.nr) + '</b> · ' + esc(op.wo.klant || op.wo.titel) + '<div class="klein">' + esc([op.wo.adres, op.wo.plaats].filter(Boolean).join(' · ')) + '</div></div><button class="weg" id="opWoWeg" aria-label="Andere werkorder">×</button>';
+    $('opUitgewerkt').hidden = !op.uitgewerkt;
+    $('opFotoNr').textContent = op.uitgewerkt ? '6' : '3';
+    $('opBron').hidden = !op.bron;
+    $('opBron').textContent = op.bron === 'ai' ? 'Uitgewerkt. Lees het even na en pas aan wat niet klopt.' :
+      'Opgeschoond, maar zonder AI. Controleer de omschrijving, het materiaal en de tijd zelf.';
+    $('opVragen').innerHTML = op.vragen.length ? '<div class="vragen"><b>Nog navragen bij de klant:</b><ul>' + op.vragen.map((v) => '<li>' + esc(v) + '</li>').join('') + '</ul></div>' : '';
+    tekenOpRegels(); tekenOpUren(); tekenOpFotos();
+  }
+  function tekenOpRegels() {
+    $('opRegels').innerHTML = regelHtml(op.regels, true) || '<div class="leeg">Geen materiaal genoemd. Voeg het toe als het nodig is.</div>';
+  }
+  function tekenOpUren() {
+    $('opUrenTekst').textContent = op.uren ? urenTekst(op.uren) : 'Niet ingeschat';
+    document.querySelectorAll('#opUrenChips button').forEach((b) => b.classList.toggle('gekozen', Number(b.dataset.u) === op.uren));
+    document.querySelectorAll('#opManChips button').forEach((b) => b.classList.toggle('gekozen', Number(b.dataset.man) === op.personen));
+  }
+  function tekenOpFotos() {
+    $('opFotoLijst').innerHTML = op.fotos.map((f, i) => '<div class="foto"><img src="' + f + '" alt=""><button class="weg" data-opfoto="' + i + '" aria-label="Foto weghalen">×</button></div>').join('');
+  }
+  async function opFotosErbij(lijst) {
+    for (const f of Array.from(lijst)) {
+      if (op.fotos.length >= 8) { toast('Maximaal 8 foto\'s'); break; }
+      const d = await verklein(f);
+      if (d) op.fotos.push(d);
+    }
+    tekenOpFotos();
+  }
+  function zoekOpWo() {
+    const q = $('opWoZoek').value.trim().toLowerCase();
+    if (q.length < 2) { $('opWoKeuze').innerHTML = ''; return; }
+    const lijst = data.werkorders.filter((w) => (w.nr + ' ' + w.titel + ' ' + w.klant + ' ' + w.adres + ' ' + w.plaats).toLowerCase().indexOf(q.replace(/^w-?0*/, '')) >= 0).slice(0, 8);
+    $('opWoKeuze').innerHTML = lijst.map((w) => '<button class="keuze" data-opwo="' + esc(w.id) + '"><b>' + esc(w.nr) + '</b> · ' + esc(w.klant || w.titel) + (w.plaats ? ' <span class="code">' + esc(w.plaats) + '</span>' : '') + '</button>').join('') || '<div class="leeg">Niets gevonden.</div>';
+  }
+
+  async function opnameUitwerken(automatisch) {
+    const t = $('opTekst').value.trim();
+    if (!t) { if (!automatisch) toast('Spreek of typ eerst wat er moet gebeuren'); return false; }
+    if (automatisch && t.length < 20) return false;
+    $('knopOpUitwerken').disabled = true;
+    $('knopOpUitwerken').textContent = '✨ Bezig met uitwerken…';
+    const r = await api(metSleutel({ actie: 'opnameUitwerken', tekst: t }), true);
+    $('knopOpUitwerken').disabled = false;
+    $('knopOpUitwerken').textContent = '✨ Opnieuw uitwerken';
+    if (!r || !r.ok) { toast((r && r.fout) || 'Lukt nu niet. Probeer het zo nog eens.'); return false; }
+    op.oms = r.omschrijving || t;
+    $('opOms').value = op.oms;
+    op.regels = op.regels.filter((x) => x.handmatig).concat(r.regels || []);
+    if (r.uren > 0) op.uren = r.uren;
+    if (r.personen > 0) op.personen = r.personen;
+    op.vragen = r.vragen || [];
+    op.bron = r.bron;
+    op.uitgewerkt = true;
+    tekenOpname(); bewaarOpname();
+    return true;
+  }
+
+  async function verstuurOpname() {
+    bewaarOpname();
+    if (op.wie === 'wo' && !op.wo) { toast('Kies eerst de werkorder'); $('opWoZoek').focus(); return; }
+    if (op.wie === 'klant' && !op.klant.trim() && !op.adres.trim()) { toast('Vul de klant of het adres in'); $('opKlant').focus(); return; }
+    if (!op.tekst.trim() && !op.oms.trim()) { toast('Vertel eerst wat er moet gebeuren'); return; }
+    stopLuisteren();
+    if (!op.uitgewerkt) {
+      if (await opnameUitwerken(false)) { toast('Lees het even na en tik dan nog een keer op versturen'); $('opOms').scrollIntoView({ block: 'center' }); }
+      return;
+    }
+    const r = await api(metSleutel({
+      actie: 'opname', werkorder: op.wie === 'wo' && op.wo ? op.wo.id : '', klant: op.klant.trim(), adres: op.adres.trim(), telefoon: op.tel.trim(),
+      tekst: op.tekst.trim(), omschrijving: op.oms.trim(), regels: op.regels.filter((x) => Number(x.aantal) > 0 && (x.id || x.gezegd)),
+      uren: op.uren, personen: op.personen, vragen: op.vragen, fotos: op.fotos,
+    }));
+    if (!r.ok) { toast(r.fout); return; }
+    try { localStorage.removeItem(OPNAME); } catch (e) { /* niets */ }
+    verwerkData(r);
+    laadOpname();
+    $('knopOpUitwerken').textContent = '✨ Uitwerken';
+    window.scrollTo(0, 0);
+    toast('✔ ' + r.melding);
+  }
+
+  function tekenOpnames() {
+    if (!$('opLijst')) return;
+    $('opLijst').innerHTML = (data.opnames || []).map((o) => '<div class="boeking"><div class="info"><b>' + esc(o.klant || '-') + (o.nr ? ' · ' + esc(o.nr) : '') + '</b><div class="klein">' + esc(o.tijd) +
+      (o.uren ? ' · ' + esc(urenTekst(o.uren)) : '') + (data.kantoor ? ' · ' + esc(o.wie) : '') + '</div></div>' +
+      (o.status && o.status !== 'nieuw' ? '<span class="status geboekt">' + esc(o.status) + '</span> ' : '') +
+      (o.pdf ? '<a class="status geboekt" href="' + esc(o.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '<span class="status nieuw">verstuurd</span>') + '</div>').join('') ||
+      '<div class="leeg">Nog geen opnames verstuurd.</div>';
+  }
+
+  function koppelOpname() {
+    laadOpname();
+    $('opWieKeus').addEventListener('click', (e) => { const b = e.target.closest('[data-wie]'); if (b) { op.wie = b.dataset.wie; tekenOpname(); bewaarOpname(); } });
+    ['opKlant', 'opAdres', 'opTel', 'opTekst', 'opOms'].forEach((id) => $(id).addEventListener('input', bewaarOpname));
+    $('opWoZoek').addEventListener('input', zoekOpWo);
+    $('opWoKeuze').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-opwo]');
+      if (!b) return;
+      const w = data.werkorders.find((x) => x.id === b.dataset.opwo);
+      if (w) { op.wo = { id: w.id, nr: w.nr, klant: w.klant, titel: w.titel, adres: w.adres, plaats: w.plaats }; $('opWoZoek').value = ''; $('opWoKeuze').innerHTML = ''; tekenOpname(); bewaarOpname(); }
+    });
+    $('opWoGekozen').addEventListener('click', (e) => { if (e.target.id === 'opWoWeg') { op.wo = null; tekenOpname(); bewaarOpname(); $('opWoZoek').focus(); } });
+    $('knopOpSpreek').addEventListener('click', () => startLuisteren({
+      vak: 'opTekst', tip: 'opTip', knop: 'knopOpSpreek', scheiding: '. ', bewaar: bewaarOpname,
+      tipNa: 'Nog iets vergeten? Tik weer op Inspreken, dan komt het erachter. Daarna op Opnieuw uitwerken.',
+      klaar: () => opnameUitwerken(true),
+    }));
+    $('knopOpTyp').addEventListener('click', () => { stopLuisteren(); $('opTekst').focus(); });
+    $('knopOpUitwerken').addEventListener('click', () => { stopLuisteren(); opnameUitwerken(false); });
+    $('knopOpZoek').addEventListener('click', () => openVenster(-1, { lijst: () => op.regels, na: () => { tekenOpRegels(); bewaarOpname(); } }));
+    const stap = (u, richting) => { const s = u < 8 || (u === 8 && richting < 0) ? 0.5 : u < 24 || (u === 24 && richting < 0) ? 1 : 4; return Math.max(0, Math.min(400, u + richting * s)); };
+    $('opUrenMin').addEventListener('click', () => { op.uren = stap(op.uren, -1); tekenOpUren(); bewaarOpname(); });
+    $('opUrenPlus').addEventListener('click', () => { op.uren = stap(op.uren, 1); tekenOpUren(); bewaarOpname(); });
+    $('opUrenChips').addEventListener('click', (e) => { const b = e.target.closest('[data-u]'); if (b) { op.uren = Number(b.dataset.u); tekenOpUren(); bewaarOpname(); } });
+    $('opManChips').addEventListener('click', (e) => { const b = e.target.closest('[data-man]'); if (b) { op.personen = Number(b.dataset.man); tekenOpUren(); bewaarOpname(); } });
+    $('opFotoIn').addEventListener('change', (e) => { opFotosErbij(e.target.files); e.target.value = ''; });
+    $('opFotoLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-opfoto]'); if (b) { op.fotos.splice(Number(b.dataset.opfoto), 1); tekenOpFotos(); } });
+    $('knopOpVerstuur').addEventListener('click', verstuurOpname);
   }
 
   /* ---------- bus ---------- */
@@ -499,7 +675,7 @@
     $('zoekWo').addEventListener('input', tekenLijst);
     document.querySelector('.tabs').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-tab]');
-      if (b) toon(b.dataset.tab);
+      if (b) { stopLuisteren(); toon(b.dataset.tab); }
     });
     ['lijstMijn', 'lijstAndere'].forEach((id) => $(id).addEventListener('click', (e) => {
       const b = e.target.closest('[data-wo]');
@@ -507,17 +683,9 @@
     }));
     $('knopVerwerk').addEventListener('click', () => { stopLuisteren(); verwerkTekst(); });
     $('knopExtra').addEventListener('click', () => openVenster(-1));
-    $('regels').addEventListener('click', (e) => {
-      const t = e.target;
-      if (t.dataset.weg !== undefined) { regels.splice(Number(t.dataset.weg), 1); tekenRegels(); bewaarConcept(); }
-      else if (t.dataset.min !== undefined) { const r = regels[t.dataset.min]; r.aantal = Math.max(0, Number(r.aantal) - 1); tekenRegels(); }
-      else if (t.dataset.plus !== undefined) { const r = regels[t.dataset.plus]; r.aantal = Number(r.aantal) + 1; tekenRegels(); }
-      else if (t.dataset.wissel !== undefined) openVenster(Number(t.dataset.wissel));
-    });
-    $('regels').addEventListener('change', (e) => {
-      const i = e.target.dataset.aantal;
-      if (i !== undefined) { const n = Number(String(e.target.value).replace(',', '.')); regels[i].aantal = isNaN(n) ? 1 : n; tekenRegels(); }
-    });
+    koppelRegels('regels', { lijst: () => regels, na: () => { tekenRegels(); bewaarConcept(); } });
+    koppelRegels('opRegels', { lijst: () => op.regels, na: () => { tekenOpRegels(); bewaarOpname(); } });
+    koppelOpname();
     $('vensterDicht').addEventListener('click', () => { $('venster').hidden = true; });
     $('vensterZoek').addEventListener('input', zoekVenster);
     $('vensterLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-kies]'); if (b) kies(JSON.parse(b.dataset.kies)); });

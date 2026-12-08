@@ -110,6 +110,74 @@
     <p id="woMelding" class="melding" hidden></p>
   </main>
 
+  <!-- Opname (voor een offerte) -->
+  <main id="schermOpname" class="scherm" hidden>
+    <h1>Nieuwe opname</h1>
+    <p class="uitleg">Voor een klus waar kantoor een offerte van maakt. Vertel gewoon wat je ziet, de app zet het netjes op een rij.</p>
+
+    <section class="blok">
+      <h2>1. Voor wie?</h2>
+      <div class="keus2" id="opWieKeus">
+        <button class="keusknop klein gekozen" data-wie="klant">👤 Nieuwe klant</button>
+        <button class="keusknop klein" data-wie="wo">📋 Werkorder</button>
+      </div>
+      <div id="opKlantVak">
+        <label>Naam klant<input id="opKlant" autocapitalize="words" placeholder="Bijv. Recreatiepark De Vinkenkamp"></label>
+        <label>Adres of park + huisje<input id="opAdres" placeholder="Bijv. Vinkenkamp, chalet 12"></label>
+        <label>Telefoon <span class="zacht">(mag leeg)</span><input id="opTel" type="tel" inputmode="tel"></label>
+      </div>
+      <div id="opWoVak" hidden>
+        <input id="opWoZoek" class="zoek" type="search" placeholder="Zoek werkorder, klant of park">
+        <div id="opWoKeuze" class="keuzes"></div>
+        <div id="opWoGekozen" class="opgekozen" hidden></div>
+      </div>
+    </section>
+
+    <section class="blok">
+      <h2>2. Wat moet er gebeuren?</h2>
+      <div class="keus2">
+        <button id="knopOpSpreek" class="keusknop"><span>🎤</span>Inspreken</button>
+        <button id="knopOpTyp" class="keusknop"><span>⌨️</span>Typen</button>
+      </div>
+      <p id="opTip" class="tip">Loop rustig rond en vertel alles: wat er kapot is, wat er moet gebeuren, welk materiaal met maten, en hoe lang je denkt dat het duurt. Pauzeren mag, tik op Stop als je klaar bent.</p>
+      <textarea id="opTekst" rows="6" placeholder="Bijvoorbeeld: boiler lekt, moet vervangen worden door een 80 liter, twee kogelkranen half duims erbij, met twee man een halve dag."></textarea>
+      <button id="knopOpUitwerken" class="tweede">✨ Uitwerken</button>
+    </section>
+
+    <div id="opUitgewerkt" hidden>
+      <section class="blok">
+        <h2>3. Omschrijving voor de offerte</h2>
+        <p id="opBron" class="tip" hidden></p>
+        <textarea id="opOms" rows="6"></textarea>
+        <div id="opVragen"></div>
+      </section>
+
+      <section class="blok">
+        <h2>4. Materiaal</h2>
+        <div id="opRegels"></div>
+        <button id="knopOpZoek" class="keusknop klein"><span>🔍</span>Artikel toevoegen</button>
+      </section>
+
+      <section class="blok">
+        <h2>5. Hoe lang duurt het?</h2>
+        <div class="uren"><button class="stap groot" id="opUrenMin">−</button><div id="opUrenTekst" class="urentekst">1 uur</div><button class="stap groot" id="opUrenPlus">+</button></div>
+        <div class="chips" id="opUrenChips"><button data-u="1">1 uur</button><button data-u="2">2 uur</button><button data-u="4">halve dag</button><button data-u="8">dag</button><button data-u="16">2 dagen</button></div>
+        <div class="chips" id="opManChips"><button data-man="1">1 man</button><button data-man="2">2 man</button><button data-man="3">3 man</button></div>
+      </section>
+    </div>
+
+    <section class="blok">
+      <h2><span id="opFotoNr">3</span>. Foto's <span class="zacht">(handig voor kantoor)</span></h2>
+      <div id="opFotoLijst" class="fotos"></div>
+      <label class="tweede fotoknop">📷 Foto maken of kiezen<input id="opFotoIn" type="file" accept="image/*" multiple hidden></label>
+    </section>
+
+    <button id="knopOpVerstuur" class="hoofdknop groen">Opname versturen</button>
+
+    <h2>Verstuurde opnames</h2>
+    <div id="opLijst"></div>
+  </main>
+
   <!-- Mijn bus -->
   <main id="schermBus" class="scherm" hidden>
     <h1 id="busKop">Mijn bus</h1>
@@ -167,6 +235,7 @@
     <button data-tab="Planning" class="actief"><span>📅</span>Planning</button>
     <button data-tab="Lijst"><span>📋</span>Werkorders</button>
     <button data-tab="Geboekt"><span>📝</span>Werkbonnen</button>
+    <button data-tab="Opname"><span>🔎</span>Opname</button>
     <button data-tab="Bus"><span>🚐</span>Bus</button>
     <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
   </nav>

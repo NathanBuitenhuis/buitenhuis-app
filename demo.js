@@ -34,6 +34,7 @@
   ];
   const boekingen = [];
   const werkbonnen = [];
+  const opnames = [];
   const iso = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
   const PLAN = [
     { datum: iso(0), start: '08:00', eind: '10:00', mwId: '18', wie: 'Joas', wo: '1', nr: 'W-09001', klant: 'Voorbeeldpark', adres: 'Kavel 12, Apeldoorn', oms: 'Onderhoud cv-ketel, sleutel bij receptie' },
@@ -74,6 +75,7 @@
       ok: true, naam: m.naam, bus: m.bus, rol: m.rol, kantoor: kantoor, sleutel: m.naam, ai: false, vandaag: iso(0),
       planning: PLAN.filter((p) => kantoor || p.wie === m.naam),
       werkbonnen: werkbonnen.filter((b) => kantoor || b.wie === m.naam).slice().reverse(),
+      opnames: opnames.filter((o) => kantoor || o.wie === m.naam).slice().reverse(),
       werkorders: WO.map((w) => Object.assign({ mijn: w.mensen.toLowerCase().indexOf(m.naam.toLowerCase()) >= 0 }, w)),
       mijnBus: vr(m.bus ? m : { bus: '-' }),
       laag: vr(kantoor ? null : m).filter((v) => v.min > 0 && v.aantal < v.min),
@@ -126,6 +128,20 @@
       s = s.charAt(0).toUpperCase() + s.slice(1);
       if (s && !/[.!?]$/.test(s)) s += '.';
       return { ok: true, bron: 'simpel', tekst: s };
+    }
+    if (req.actie === 'opnameUitwerken') {
+      // Testversie: doet alsof de AI het uitwerkt (vaste uitkomst voor het voorbeeld).
+      const t = String(req.tekst || '');
+      const a = ART.find((x) => /knel/i.test(x.oms));
+      return { ok: true, bron: 'ai', omschrijving: 'Boiler lekt aan de onderkant.\n- Oude boiler demonteren en afvoeren\n- Nieuwe boiler 80 liter plaatsen en aansluiten\n- Twee kogelkranen 1/2" vervangen',
+        regels: [{ id: '', code: '', oms: '', eenheid: '', aantal: 1, zeker: 'laag', gezegd: 'Boiler 80 liter' }].concat(a ? [{ id: a.id, code: a.code, oms: a.oms, eenheid: a.eenheid, aantal: 2, zeker: 'hoog', gezegd: 'twee knelkoppelingen' }] : []),
+        uren: /halve dag/i.test(t) ? 4 : 2, personen: /twee man/i.test(t) ? 2 : 1, vragen: ['Merk en type van de huidige boiler'] };
+    }
+    if (req.actie === 'opname') {
+      if (!String(req.klant || req.adres || req.werkorder || '').trim()) return { ok: false, fout: 'Vul in voor welke klant of welk adres de opname is.' };
+      const w = WO.find((x) => x.id === req.werkorder);
+      opnames.push({ id: 'OP-' + opnames.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, nr: w ? w.nr : '', klant: w ? w.klant : req.klant || req.adres, uren: req.uren, pdf: '', status: 'nieuw' });
+      return Object.assign(data(m), { melding: 'Opname ' + (w ? w.klant : req.klant || req.adres) + ' is naar kantoor gestuurd' });
     }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);
