@@ -240,6 +240,7 @@
   // woorden bij "continuous". Daarom: korte sessies die vanzelf opnieuw starten tot de monteur
   // op Stop tikt, en alleen definitieve stukken tekst bewaren.
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const DICTEER = true;   // true = microfoon van het toetsenbord gebruiken (Nathan, 08-12)
   let herkenner = null;
   let luistert = false;   // knop staat op "Stop"
   let wilLuisteren = false;
@@ -252,10 +253,15 @@
   function startLuisteren(doel) {
     if (luistert || wilLuisteren) { stopLuisteren(); return; }
     micDoel = doel;
-    if (!SR) {
+    // Dicteren via het toetsenbord van de telefoon verstaat Nederlands veel beter dan spraak in de browser.
+    if (DICTEER || !SR) {
+      const vak = $(doel.vak);
+      const al = vak.value.trim();
+      if (al && !/[\s]$/.test(vak.value)) vak.value = (/[.!?,;:]$/.test(al) ? al : al + doel.scheiding.trim()) + ' ';
       $(doel.tip).hidden = false;
-      $(doel.tip).textContent = 'Inspreken met deze knop werkt niet op deze telefoon. Tik in het vak en druk op de microfoon op je toetsenbord.';
-      $(doel.vak).focus();
+      $(doel.tip).textContent = '🎤 Tik op het microfoontje van je toetsenbord en praat. Klaar? Tik nog een keer op het microfoontje.';
+      vak.focus();
+      try { vak.setSelectionRange(vak.value.length, vak.value.length); } catch (e) { /* niets */ }
       return;
     }
     const al = $(doel.vak).value.trim();
