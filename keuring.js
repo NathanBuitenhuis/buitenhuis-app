@@ -63,6 +63,17 @@
   let getekend = false;  // paraaf monteur
   let tekent = false;
 
+  // Eigen vraagvenster (window.confirm werkt niet overal en ziet er op een tablet slecht uit).
+  function vraag(tekst, ja, nee) {
+    return new Promise((klaar) => {
+      const el = document.createElement('div');
+      el.className = 'venster kvraag';
+      el.innerHTML = '<div class="vensterbinnen"><p>' + esc(tekst) + '</p><div class="keus2"><button type="button" class="tweede" data-v="0">' + esc(nee || 'Terug') + '</button><button type="button" class="hoofdknop" data-v="1">' + esc(ja) + '</button></div></div>';
+      el.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (e.target === el || b) { el.remove(); klaar(!!(b && b.dataset.v === '1')); } });
+      document.body.appendChild(el);
+    });
+  }
+
   function vandaag() { const d = BH().data && BH().data(); return (d && d.vandaag) || new Date().toISOString().slice(0, 10); }
   function naamMonteur() { const d = BH().data && BH().data(); return (d && d.naam) || ''; }
   function leeg() {
@@ -225,7 +236,7 @@
     if (!k.kop.park && !k.kop.opdrachtgever && !k.kop.adres) { toast('Vul bovenaan het park, de opdrachtgever of het adres in'); $('kKop').scrollIntoView({ block: 'center' }); return; }
     if (!k.eind) { toast('Kies onderaan: goedgekeurd of afgekeurd'); $('kEind').scrollIntoView({ block: 'center' }); return; }
     const t = telling();
-    if (t.gedaan < t.totaal && !window.confirm('Er zijn nog ' + (t.totaal - t.gedaan) + ' onderdelen niet afgevinkt. Toch versturen?')) return;
+    if (t.gedaan < t.totaal && !(await vraag('Er zijn nog ' + (t.totaal - t.gedaan) + ' onderdelen niet afgevinkt. Toch versturen?', 'Toch versturen', 'Verder invullen'))) return;
     if (!api) { toast('De app is nog niet klaar met laden'); return; }
     bewaar();
     const kopie = JSON.parse(JSON.stringify(k));
@@ -245,9 +256,9 @@
     toast(res.melding ? '✔ ' + res.melding : '✔ Keuring opgeslagen op deze tablet. Maak er een PDF van via de lijst onderaan.');
   }
 
-  function nieuw() {
+  async function nieuw() {
     const t = telling();
-    if ((t.gedaan || k.kop.park || k.kop.opdrachtgever) && !window.confirm('Deze keuring wissen en opnieuw beginnen?')) return;
+    if ((t.gedaan || k.kop.park || k.kop.opdrachtgever) && !(await vraag('Deze keuring wissen en opnieuw beginnen?', 'Ja, wissen'))) return;
     try { localStorage.removeItem(CONCEPT); } catch (e) { /* niets */ }
     k = leeg(); teken(); window.scrollTo(0, 0);
   }
