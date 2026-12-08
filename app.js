@@ -557,7 +557,7 @@
     $('opLijst').innerHTML = (data.opnames || []).map((o) => '<div class="boeking"><div class="info"><b>' + esc(o.klant || '-') + (o.nr ? ' · ' + esc(o.nr) : '') + '</b><div class="klein">' + esc(o.tijd) +
       (o.uren ? ' · ' + esc(urenTekst(o.uren)) : '') + (data.kantoor ? ' · ' + esc(o.wie) : '') + '</div></div>' +
       (o.status && o.status !== 'nieuw' ? '<span class="status geboekt">' + esc(o.status) + '</span> ' : '') +
-      (o.pdf ? '<a class="status geboekt" href="' + esc(o.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '<span class="status nieuw">verstuurd</span>') + '</div>').join('') ||
+      (o.pdf ? '<button class="status geboekt pdfknop" data-pdf="opname" data-id="' + esc(o.id) + '">PDF</button>' : '<span class="status nieuw">verstuurd</span>') + '</div>').join('') ||
       '<div class="leeg">Nog geen opnames verstuurd.</div>';
   }
 
@@ -614,7 +614,7 @@
       '<div class="leeg">Geen klussen uit de planning zonder werkbon. Tik hieronder op <b>Andere klus zoeken</b>.</div>';
     $('geboektBlok').hidden = !data.boekingen.length;
     $('bonLijst').innerHTML = (data.werkbonnen || []).map((b) => '<div class="boeking"><div class="info"><b>' + esc(b.nr) + ' · ' + esc(b.klant) + '</b><div class="klein">' + esc(b.tijd) + ' · ' + esc(urenTekst(b.uren)) + (data.kantoor ? ' · ' + esc(b.wie) : '') + (b.klaar === 'nee' ? ' · <b>moet terug</b>' : '') + '</div></div>' +
-      (b.status === 'in Bouwmakers' ? '<span class="status geboekt">in Bouwmakers</span> ' : '') + (b.pdf ? '<a class="status geboekt" href="' + esc(b.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '<span class="status nieuw">verstuurd</span>') + '</div>').join('') ||
+      (b.status === 'in Bouwmakers' ? '<span class="status geboekt">in Bouwmakers</span> ' : '') + (b.pdf ? '<button class="status geboekt pdfknop" data-pdf="werkbon" data-id="' + esc(b.id) + '">PDF</button>' : '<span class="status nieuw">verstuurd</span>') + '</div>').join('') ||
       '<div class="leeg">Nog geen werkbonnen verstuurd.</div>';
     const naamStatus = { nieuw: 'wacht', geboekt: 'in Bouwmakers', fout: 'fout', geannuleerd: 'geannuleerd' };
     $('geboektLijst').innerHTML = data.boekingen.map((b) => '<div class="boeking"><div class="info"><b>' + getal(b.aantal) + '× ' + esc(b.oms) + '</b><div class="klein">' + esc(b.wo) + ' · ' + esc(b.tijd) + (data.kantoor ? ' · ' + esc(b.wie) : '') + '</div></div>' +
@@ -701,6 +701,20 @@
     $('vensterDicht').addEventListener('click', () => { $('venster').hidden = true; });
     $('vensterZoek').addEventListener('input', zoekVenster);
     $('vensterLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-kies]'); if (b) kies(JSON.parse(b.dataset.kies)); });
+    // PDF openen via de app (geen Google-toegang nodig): server stuurt het bestand, telefoon opent het.
+    document.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-pdf]');
+      if (!b) return;
+      const venster = window.open('', '_blank');
+      if (venster) venster.document.write('<p style="font-family:sans-serif;padding:20px">PDF laden…</p>');
+      const r = await api(metSleutel({ actie: 'pdf', soort: b.dataset.pdf, id: b.dataset.id }));
+      if (!r || !r.ok || !r.pdf) { if (venster) venster.close(); toast((r && r.fout) || 'PDF openen lukte niet'); return; }
+      const bytes = Uint8Array.from(atob(r.pdf), (c) => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      if (venster) venster.location.href = url;
+      else { const a = document.createElement('a'); a.href = url; a.download = r.naam || 'werkbon.pdf'; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    });
     $('geboektLijst').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-herstel]');
       if (!b) return;

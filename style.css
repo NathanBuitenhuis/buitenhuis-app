@@ -85,6 +85,7 @@ textarea { resize: vertical; }
 .boeking { display: flex; gap: 10px; align-items: center; background: #fff; border: 1px solid var(--lijn); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
 .boeking .info { flex: 1; }
 .status { font-size: 12px; font-weight: 700; border-radius: 99px; padding: 3px 8px; white-space: nowrap; }
+.pdfknop { border: 0; cursor: pointer; font-family: inherit; }
 .status.nieuw { background: #fff1de; color: var(--oranje-d); }
 .status.geboekt { background: #e3f3ea; color: var(--groen); }
 .status.fout, .status.geannuleerd { background: #f4e3e1; color: var(--rood); }
