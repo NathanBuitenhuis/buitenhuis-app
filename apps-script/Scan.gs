@@ -1,0 +1,281 @@
+/* Scan.gs – papieren opnames scannen (alleen kantoor/beheer).
+ * Tussenoplossing: kantoor scant de ingeleverde papieren opnames in de app. Hier:
+ *   - pagina's (JPEG) of een pdf in Drive, map "Buitenhuis scans" (één submap per scan);
+ *   - één pdf van alle pagina's;
+ *   - Claude leest het papier uit (W-nummer, klant, materiaal, uren, man, km, navragen);
+ *   - het W-nummer wordt opgezocht in tabblad Werkorders;
+ *   - een regel op tabblad "Scans" met status 'nieuw'.
+ * Later (stap 3) haalt het sync-script de scans op (nieuweScans / scanGemarkeerd).
+ *
+ * PLAATSEN (eenmalig):
+ * 1. Apps Script > + > Script > naam "Scan" > deze hele tekst erin plakken.
+ * 2. In Code.gs, in function verwerk_(req): direct onder de regel van Formulieren
+ *      var fa = formulierActie_(req, wie); if (fa) return fa;
+ *    deze regel toevoegen:
+ *      var sa = scanActie_(req, wie); if (sa) return sa;
+ * 3. Opslaan > Implementeren > Implementaties beheren > potlood > Nieuwe versie (zelfde /exec-URL).
+ *    Bij de vraag om toegang: toestaan (Drive, Spreadsheet, externe verbinding).
+ *
+ * Scripteigenschappen:
+ *   ANTHROPIC_API_KEY  = de Claude-sleutel (staat er al voor "Uitwerken")
+ *   SCAN_MAP           = map-id van "Buitenhuis scans" (maakt hij zelf aan en onthoudt hij)
+ *   SCAN_MODEL         = optioneel ander Claude-model (standaard AI_MODEL uit Code.gs)
+ *   SCAN_KANTOOR       = optioneel extra namen die mogen scannen, met komma's
+ */
+
+var SCAN_TAB = 'Scans';
+var SCAN_MAPNAAM = 'Buitenhuis scans';
+var SCAN_MODEL_STANDAARD = 'claude-opus-5-5';
+var SCAN_KOP = ['Scan', 'Tijd', 'Medewerker', 'Werkorder ID', 'Werkorder', 'Klant', 'Notitie', "Pagina's", 'Uitgelezen', 'PDF', 'Status', 'Bouwmakers', 'Offerte', 'Opmerking', 'Map'];
+var SC = { id: 0, tijd: 1, wie: 2, woId: 3, wo: 4, klant: 5, notitie: 6, pag: 7, uit: 8, pdf: 9, status: 10, bm: 11, offerte: 12, opm: 13, map: 14 };
+
+function scanActie_(req, wie) {
+  if (!req) return null;
+  var a = req.actie;
+  if (['scan', 'scans', 'scanAanpassen'].indexOf(a) < 0 && !(a === 'pdf' && req.soort === 'scan')) return null;
+  if (wie && typeof wie === 'object') wie = wie.naam || wie.name || '';
+  wie = String(wie || '');
+  if (!scanIsKantoor_(wie)) return { ok: false, fout: 'Scannen is alleen voor kantoor.' };
+  try {
+    if (a === 'scan') return scanOntvang_(req, wie);
+    if (a === 'scans') return { ok: true, scans: scanLijst_() };
+    if (a === 'scanAanpassen') return scanAanpassen_(req, wie);
+    return scanPdf_(req);
+  } catch (e) {
+    console.error('Scan fout: ' + (e && e.stack || e));
+    return { ok: false, fout: 'Scan verwerken lukte niet: ' + (e && e.message || e) };
+  }
+}
+
+/* ---------- wie mag het ---------- */
+function scanIsKantoor_(wie) {
+  if (!wie) return false;
+  var n = wie.toLowerCase();
+  var extra = String(PropertiesService.getScriptProperties().getProperty('SCAN_KANTOOR') || '').toLowerCase().split(',').map(function (x) { return x.trim(); });
+  if (extra.indexOf(n) >= 0) return true;
+  var t = scanTabel_('Medewerkers');
+  if (!t) return false;
+  var ni = scanKol_(t.kop, ['naam']), ri = scanKol_(t.kop, ['rol']);
+  if (ni < 0 || ri < 0) return false;
+  return t.rijen.some(function (r) { return String(r[ni]).trim().toLowerCase() === n && /kantoor|beheer/i.test(String(r[ri])); });
+}
+
+/* ---------- ontvangen (in delen van max ~4 pagina's) ---------- */
+function scanOntvang_(req, wie) {
+  var id = String(req.scanId || '');
+  if (!/^SC-[\w-]{4,40}$/.test(id)) return { ok: false, fout: 'Ongeldig scan-id' };
+  var map = scanSubmap_(id);
+  var start = Number(req.start) || 0;
+  (req.paginas || []).forEach(function (p, i) {
+    var nr = ('00' + (start + i + 1)).slice(-3);
+    var m = String(p.jpg || p.pdf || '').match(/^data:([\w\/.+-]+);base64,(.*)$/);
+    if (!m) return;
+    var isPdf = !!p.pdf || m[1] === 'application/pdf';
+    var naam = 'pagina ' + nr + (isPdf ? '.pdf' : '.jpg');
+    var oud = map.getFilesByName(naam);
+    while (oud.hasNext()) oud.next().setTrashed(true); // opnieuw verstuurd deel: oude versie weg
+    map.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), isPdf ? 'application/pdf' : 'image/jpeg', naam));
+  });
+  if (Number(req.deel) < Number(req.delen)) return { ok: true, ontvangen: Number(req.deel) };
+  return scanAfronden_(id, map, req, wie);
+}
+
+function scanAfronden_(id, map, req, wie) {
+  var sh = scanTab_();
+  if (scanRij_(sh, id)) return { ok: true, scan: scanAlsObject_(scanRij_(sh, id).waarden) }; // al verwerkt (dubbel verstuurd)
+  var bestanden = [], it = map.getFiles();
+  while (it.hasNext()) { var f = it.next(); if (/^pagina \d+\.(jpg|pdf)$/.test(f.getName())) bestanden.push(f); }
+  bestanden.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
+  if (!bestanden.length) return { ok: false, fout: "Geen pagina's ontvangen. Probeer opnieuw." };
+  var fotos = bestanden.filter(function (f) { return /\.jpg$/.test(f.getName()); });
+  var pdfs = bestanden.filter(function (f) { return /\.pdf$/.test(f.getName()); });
+
+  // 1. AI leest het papier
+  var uit = {}, opm = [];
+  try { uit = scanUitlezen_(fotos, pdfs) || {}; } catch (e) { opm.push('Uitlezen lukte niet: ' + (e && e.message || e)); }
+
+  // 2. Werkorder: gekozen in de app, anders het gelezen W-nummer
+  var wo = req.werkorder ? scanZoekWo_({ id: req.werkorder }) : null;
+  if (!wo && uit.werkorderNr) wo = scanZoekWo_({ nr: uit.werkorderNr });
+  if (!wo) opm.push(uit.werkorderNr ? 'W-nummer ' + uit.werkorderNr + ' niet gevonden, graag kiezen' : 'Geen W-nummer gelezen, graag kiezen');
+  var klant = wo ? wo.klant : (uit.klant || '');
+
+  // 3. Eén pdf
+  var titel = ['Opname', wo ? wo.nr : (uit.werkorderNr || ''), klant, Utilities.formatDate(new Date(), scanTz_(), 'dd-MM-yyyy')].filter(String).join(' - ').replace(/[\\\/:*?"<>|]/g, '');
+  var pdf;
+  if (fotos.length) {
+    var html = '<html><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}body{margin:0}div{page-break-after:always;text-align:center}div:last-child{page-break-after:auto}img{max-width:100%;max-height:275mm}</style></head><body>' +
+      fotos.map(function (f) { return '<div><img src="data:image/jpeg;base64,' + Utilities.base64Encode(f.getBlob().getBytes()) + '"></div>'; }).join('') + '</body></html>';
+    pdf = map.createFile(Utilities.newBlob(html, 'text/html', titel + '.html').getAs('application/pdf').setName(titel + '.pdf'));
+    if (pdfs.length) opm.push('Let op: er zit ook een losse pdf bij (zie map)');
+  } else {
+    pdf = pdfs[0].makeCopy(titel + '.pdf', map);
+  }
+  try { map.setName(id + ' - ' + titel); } catch (e) { /* niets */ }
+
+  var rij = [id, new Date(), wie, wo ? wo.id : '', wo ? wo.nr : (uit.werkorderNr || ''), klant, String(req.notitie || '').slice(0, 500),
+    Number(req.aantal) || bestanden.length, JSON.stringify(uit).slice(0, 45000), pdf.getId(), 'nieuw', '', '', opm.join('; '), map.getId()];
+  sh.appendRow(rij);
+  return { ok: true, melding: 'Scan ontvangen', scan: scanAlsObject_(rij) };
+}
+
+/* ---------- Claude leest het papier uit ---------- */
+function scanUitlezen_(fotos, pdfs) {
+  var p = PropertiesService.getScriptProperties();
+  var sleutel = p.getProperty('ANTHROPIC_API_KEY');
+  if (!sleutel) throw new Error('ANTHROPIC_API_KEY ontbreekt in Scripteigenschappen');
+  var inhoud = [];
+  fotos.slice(0, 10).forEach(function (f) {
+    inhoud.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Utilities.base64Encode(f.getBlob().getBytes()) } });
+  });
+  pdfs.slice(0, 2).forEach(function (f) {
+    inhoud.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: Utilities.base64Encode(f.getBlob().getBytes()) } });
+  });
+  inhoud.push({ type: 'text', text:
+    'Dit is een gescande papieren opname van Buitenhuis Recreatie Techniek (installatiebedrijf voor stacaravans, chalets en recreatieparken). ' +
+    'Het is een geprinte werkorder met W-nummer, klant en adres. De monteur heeft er met de hand op geschreven wat er moet gebeuren, welk materiaal nodig is en hoeveel uur het kost.\n' +
+    'Lees alles zorgvuldig, ook het handschrift. Geef ALLEEN JSON terug, zonder uitleg, precies in deze vorm:\n' +
+    '{"werkorderNr":"W-03529","klant":"","adres":"","omschrijving":"","materiaal":[{"oms":"","aantal":1,"eenheid":"st"}],"uren":null,"personen":null,"km":null,"navragen":[]}\n' +
+    'Regels: werkorderNr altijd als W- plus de cijfers zoals geprint (leeg als je het niet ziet). omschrijving = de werkzaamheden in korte, nette Nederlandse zinnen voor een offerte. ' +
+    'materiaal = elk artikel apart met aantal en eenheid (st, m, set, ...). uren = totaal aantal uren als getal (halve dag = 4, dag = 8). personen = aantal man. km alleen als het er staat. ' +
+    'navragen = wat onleesbaar of onduidelijk is of ontbreekt (bijv. maat, merk, aantal), kort per punt. Verzin niets: wat je niet kunt lezen zet je bij navragen.' });
+  var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': sleutel, 'anthropic-version': '2023-06-01' },
+    payload: JSON.stringify({ model: p.getProperty('SCAN_MODEL') || (typeof AI_MODEL !== 'undefined' ? AI_MODEL : SCAN_MODEL_STANDAARD), max_tokens: 3000, messages: [{ role: 'user', content: inhoud }] })
+  });
+  var code = res.getResponseCode(), body = res.getContentText();
+  if (code !== 200) throw new Error('AI gaf fout ' + code + ': ' + body.slice(0, 200));
+  var tekst = (JSON.parse(body).content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join('');
+  var m = tekst.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('AI gaf geen JSON terug');
+  return scanNetjes_(JSON.parse(m[0]));
+}
+function scanNetjes_(u) {
+  u = u || {};
+  var getal = function (x) { if (x === null || x === undefined || x === '') return null; var n = Number(String(x).replace(',', '.')); return isNaN(n) ? null : n; };
+  var nr = String(u.werkorderNr || '').toUpperCase().replace(/\s/g, '');
+  var cijfers = nr.replace(/\D/g, '');
+  return {
+    werkorderNr: cijfers ? 'W-' + ('00000' + cijfers).slice(-Math.max(5, cijfers.length)) : '',
+    klant: String(u.klant || ''), adres: String(u.adres || ''), omschrijving: String(u.omschrijving || ''),
+    materiaal: (u.materiaal || []).map(function (m) { return { oms: String(m.oms || ''), aantal: getal(m.aantal), eenheid: String(m.eenheid || '') }; }).filter(function (m) { return m.oms; }),
+    uren: getal(u.uren), personen: getal(u.personen), km: getal(u.km),
+    navragen: (u.navragen || []).map(String).filter(String)
+  };
+}
+
+/* ---------- werkorder opzoeken (tabblad Werkorders) ---------- */
+function scanZoekWo_(z) {
+  var t = scanTabel_('Werkorders');
+  if (!t) return null;
+  var ii = scanKol_(t.kop, ['id', 'werkorder id', 'werkorderid']);
+  var ni = scanKol_(t.kop, ['nummer', 'nr', 'werkordernummer', 'werkorder nr', 'werkorder', 'code']);
+  var ki = scanKol_(t.kop, ['klant', 'relatie', 'klantnaam']);
+  var kaal = function (s) { return String(s || '').replace(/\D/g, '').replace(/^0+/, ''); };
+  for (var r = 0; r < t.rijen.length; r++) {
+    var rij = t.rijen[r];
+    var hit = z.id ? (ii >= 0 && String(rij[ii]) === String(z.id)) : (ni >= 0 && kaal(z.nr) && kaal(rij[ni]) === kaal(z.nr));
+    if (hit) return { id: ii >= 0 ? String(rij[ii]) : '', nr: ni >= 0 ? String(rij[ni]) : '', klant: ki >= 0 ? String(rij[ki]) : '' };
+  }
+  return null;
+}
+
+/* ---------- aanpassen door kantoor ---------- */
+function scanAanpassen_(req, wie) {
+  var sh = scanTab_(), gev = scanRij_(sh, req.id);
+  if (!gev) return { ok: false, fout: 'Scan niet gevonden' };
+  var w = gev.waarden;
+  if (w[SC.status] !== 'nieuw') return { ok: false, fout: 'Deze scan staat al in Bouwmakers; aanpassen kan niet meer.' };
+  var oud = {}; try { oud = JSON.parse(w[SC.uit] || '{}'); } catch (e) { oud = {}; }
+  var uit = scanNetjes_(Object.assign({}, oud, req.uitgelezen || {}, { werkorderNr: req.werkorderNr || (req.uitgelezen || {}).werkorderNr || oud.werkorderNr }));
+  var opm = String(w[SC.opm] || '').split('; ').filter(function (x) { return x && !/W-nummer|graag kiezen/.test(x); });
+  var wo = req.werkorder ? scanZoekWo_({ id: req.werkorder }) : (uit.werkorderNr ? scanZoekWo_({ nr: uit.werkorderNr }) : null);
+  if (wo) { w[SC.woId] = wo.id; w[SC.wo] = wo.nr; w[SC.klant] = wo.klant; }
+  else { w[SC.woId] = ''; w[SC.wo] = uit.werkorderNr; opm.push(uit.werkorderNr ? 'W-nummer ' + uit.werkorderNr + ' niet gevonden, graag kiezen' : 'Geen W-nummer, graag kiezen'); }
+  w[SC.uit] = JSON.stringify(uit).slice(0, 45000);
+  w[SC.opm] = opm.concat(['aangepast door ' + wie]).filter(function (x, i, a) { return a.indexOf(x) === i; }).join('; ');
+  sh.getRange(gev.rij, 1, 1, w.length).setValues([w]);
+  return { ok: true, melding: wo ? 'Opgeslagen, gekoppeld aan ' + wo.nr : 'Opgeslagen, maar het W-nummer is niet gevonden', scan: scanAlsObject_(w) };
+}
+
+/* ---------- lijst en pdf ---------- */
+function scanLijst_() {
+  var sh = scanTab_(), n = sh.getLastRow();
+  if (n < 2) return [];
+  var start = Math.max(2, n - 49);
+  return sh.getRange(start, 1, n - start + 1, SCAN_KOP.length).getValues().filter(function (r) { return r[0]; }).reverse().map(scanAlsObject_);
+}
+function scanAlsObject_(r) {
+  var uit = {}; try { uit = JSON.parse(r[SC.uit] || '{}'); } catch (e) { uit = {}; }
+  return {
+    id: r[SC.id], tijd: r[SC.tijd] instanceof Date ? Utilities.formatDate(r[SC.tijd], scanTz_(), 'dd-MM HH:mm') : String(r[SC.tijd]),
+    wie: r[SC.wie], werkorderId: String(r[SC.woId] || ''), werkorderNr: String(r[SC.wo] || ''), klant: String(r[SC.klant] || ''),
+    notitie: String(r[SC.notitie] || ''), paginas: Number(r[SC.pag]) || 0, uitgelezen: uit, pdf: r[SC.pdf] ? 'ja' : '',
+    status: String(r[SC.status] || 'nieuw'), offerte: String(r[SC.offerte] || ''), opmerking: String(r[SC.opm] || '')
+  };
+}
+function scanPdf_(req) {
+  var gev = scanRij_(scanTab_(), req.id);
+  if (!gev || !gev.waarden[SC.pdf]) return { ok: false, fout: 'Niet gevonden' };
+  var f = DriveApp.getFileById(gev.waarden[SC.pdf]);
+  return { ok: true, pdf: Utilities.base64Encode(f.getBlob().getBytes()), naam: f.getName() };
+}
+
+/* ---------- opslagplekken en hulpjes ---------- */
+function scanTz_() { return Session.getScriptTimeZone() || 'Europe/Amsterdam'; }
+function scanSs_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) { var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID'); if (id) ss = SpreadsheetApp.openById(id); }
+  return ss;
+}
+function scanTab_() {
+  var ss = scanSs_(), sh = ss.getSheetByName(SCAN_TAB);
+  if (!sh) {
+    sh = ss.insertSheet(SCAN_TAB);
+    sh.appendRow(SCAN_KOP);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, SCAN_KOP.length).setFontWeight('bold');
+  }
+  return sh;
+}
+function scanRij_(sh, id) {
+  var n = sh.getLastRow();
+  if (n < 2 || !id) return null;
+  var w = sh.getRange(2, 1, n - 1, SCAN_KOP.length).getValues();
+  for (var i = w.length - 1; i >= 0; i--) if (String(w[i][0]) === String(id)) return { rij: i + 2, waarden: w[i] };
+  return null;
+}
+function scanMap_() {
+  var p = PropertiesService.getScriptProperties(), id = p.getProperty('SCAN_MAP'), map = null;
+  if (id) { try { map = DriveApp.getFolderById(id); } catch (e) { map = null; } }
+  if (!map) {
+    var it = DriveApp.getFoldersByName(SCAN_MAPNAAM);
+    map = it.hasNext() ? it.next() : DriveApp.createFolder(SCAN_MAPNAAM);
+    p.setProperty('SCAN_MAP', map.getId());
+  }
+  return map;
+}
+function scanSubmap_(id) {
+  var hoofd = scanMap_(), it = hoofd.getFolders();
+  while (it.hasNext()) { var f = it.next(); if (f.getName().indexOf(id) === 0) return f; }
+  return hoofd.createFolder(id);
+}
+function scanTabel_(naam) {
+  var ss = scanSs_(), sh = ss && ss.getSheetByName(naam);
+  if (!sh || sh.getLastRow() < 1) return null;
+  var w = sh.getDataRange().getValues();
+  return { kop: w[0].map(function (k) { return String(k).trim().toLowerCase(); }), rijen: w.slice(1) };
+}
+function scanKol_(kop, namen) {
+  for (var i = 0; i < namen.length; i++) { var j = kop.indexOf(namen[i]); if (j >= 0) return j; }
+  return -1;
+}
+
+/* Proef vanuit de editor: controleert sleutel en tabbladen zonder iets op te slaan. */
+function testScan() {
+  console.log('Sleutel aanwezig: ' + !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'));
+  var t = scanTabel_('Werkorders');
+  console.log('Werkorders-kolommen: ' + (t ? t.kop.join(', ') : 'tabblad niet gevonden'));
+  if (t && t.rijen.length) console.log('Eerste werkorder: ' + JSON.stringify(scanZoekWo_({ id: String(t.rijen[0][scanKol_(t.kop, ['id', 'werkorder id'])]) })));
+}

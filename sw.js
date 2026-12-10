@@ -1,6 +1,6 @@
 /* Bewaart alleen de app zelf (geen gegevens) zodat hij snel opent. */
-const VERSIE = 'bh-app-v18';
-const BESTANDEN = ['./', 'index.html', 'style.css', 'app.js', 'beheer.js', 'demo.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/logo.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const VERSIE = 'bh-app-v19';
+const BESTANDEN = ['./', 'index.html', 'style.css', 'app.js', 'beheer.js', 'scan.js', 'demo.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/logo.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSIE).then((c) => c.addAll(BESTANDEN)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.indexOf('bh-app-') === 0 && k !== VERSIE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
