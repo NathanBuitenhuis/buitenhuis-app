@@ -180,6 +180,13 @@
 
   <!-- Keuring stacaravan / chalet -->
   <main id="schermKeuring" class="scherm breed" hidden>
+    <div class="krsoort" id="krSoort">
+      <button data-soort="caravan" class="aan">Stacaravan / chalet</button>
+      <button data-soort="ketel">Onderhoud ketel</button>
+      <button data-soort="gasdicht">Gasdichtheid</button>
+    </div>
+
+    <div id="krDeelCaravan">
     <h1>Keuring stacaravan / chalet</h1>
     <p class="uitleg">Onderhouds- en keuringschecklist. Tik per onderdeel op het juiste vakje. Alles wordt tussendoor bewaard.</p>
     <div id="krTeller" class="krteller">0 afgevinkt</div>
@@ -202,6 +209,12 @@
     </section>
 
     <section class="blok">
+      <h2>Foto's</h2>
+      <div id="krFotoLijst" class="fotos"></div>
+      <label class="tweede fotoknop">📷 Foto maken of kiezen<input id="krFotoIn" type="file" accept="image/*" multiple hidden></label>
+    </section>
+
+    <section class="blok">
       <h2>Eindresultaat</h2>
       <div class="keus2" id="krEind">
         <button class="keusknop krgoed" data-eind="Goedgekeurd">✔ Goedgekeurd</button>
@@ -219,6 +232,82 @@
 
     <h2>Verstuurde keuringen</h2>
     <div id="krLijst"></div>
+    </div>
+
+    <!-- Opleverrapportage onderhoud ketel (Werkbon gasverbrandingstoestel V2406-2) -->
+    <div id="krDeelKetel" hidden>
+      <h1>Opleverrapportage onderhoud ketel</h1>
+      <p class="uitleg">Opleverings- en beproevingsrapport gasverbrandingstoestel. Invullen bij elke onderhoudsbeurt aan ketel, kachel of geiser en bij inbedrijfname van een ketel. Alles wordt tussendoor bewaard.</p>
+      <section class="blok">
+        <h2>Gegevens</h2>
+        <input id="fkWoZoek" class="zoek" type="search" placeholder="Werkorder zoeken om in te vullen (mag)">
+        <div id="fkWoKeuze" class="keuzes"></div>
+        <div id="fkWoGekozen" class="opgekozen" hidden></div>
+        <div id="fkVelden" class="krvelden"></div>
+      </section>
+      <section class="blok">
+        <div class="krkop"><h2>Controle</h2><button class="tekstknop" data-fallesgoed="ketel">Alles akkoord</button></div>
+        <div id="fkControles"></div>
+      </section>
+      <section class="blok">
+        <h2>Metingen</h2>
+        <div id="fkMetingen"></div>
+      </section>
+      <section class="blok">
+        <h2>Opmerking</h2>
+        <button id="knopFkSpreek" class="keusknop klein"><span>🎤</span>Inspreken</button>
+        <p id="fkTip" class="tip" hidden></p>
+        <textarea id="fk_opmerking" rows="4" placeholder="Opmerkingen, gebreken, advies"></textarea>
+        <div id="fkSlot"></div>
+      </section>
+      <section class="blok">
+        <h2>Opleveringsfoto's</h2>
+        <div id="fkFotoLijst" class="fotos"></div>
+        <label class="tweede fotoknop">📷 Foto maken of kiezen<input id="fkFotoIn" type="file" accept="image/*" multiple hidden></label>
+      </section>
+      <section class="blok">
+        <h2>Paraaf technicus</h2>
+        <canvas id="fkTeken" class="teken"></canvas>
+        <div class="tekenonder"><span class="klein">Mag leeg blijven.</span><button id="fkTekenWis" class="tekstknop">Wissen</button></div>
+      </section>
+      <button id="knopFkVerstuur" class="hoofdknop groen">Rapport versturen</button>
+      <button id="knopFkNieuw" class="tekstknop midden">Leeg formulier beginnen</button>
+    </div>
+
+    <!-- Verklaring van gasdichtheid (BASISBESTAND Gasdichtheidsverklaring) -->
+    <div id="krDeelGas" hidden>
+      <h1>Gasdichtheidsverklaring</h1>
+      <p class="uitleg">Verklaring van gasdichtheid na een gaskeuring. Het nummer krijgt de verklaring bij het versturen.</p>
+      <section class="blok">
+        <h2>Gegevens</h2>
+        <input id="fgWoZoek" class="zoek" type="search" placeholder="Werkorder zoeken om in te vullen (mag)">
+        <div id="fgWoKeuze" class="keuzes"></div>
+        <div id="fgWoGekozen" class="opgekozen" hidden></div>
+        <div id="fgVelden" class="krvelden"></div>
+      </section>
+      <section class="blok">
+        <h2>Verklaring</h2>
+        <p id="fgTekst" class="fgtekst"></p>
+        <div id="fgOnder" class="krvelden"></div>
+      </section>
+      <section class="blok">
+        <h2>Foto's</h2>
+        <div id="fgFotoLijst" class="fotos"></div>
+        <label class="tweede fotoknop">📷 Foto maken of kiezen<input id="fgFotoIn" type="file" accept="image/*" multiple hidden></label>
+      </section>
+      <section class="blok">
+        <h2>Paraaf / handtekening</h2>
+        <canvas id="fgTeken" class="teken"></canvas>
+        <div class="tekenonder"><span class="klein">Verplicht.</span><button id="fgTekenWis" class="tekstknop">Wissen</button></div>
+      </section>
+      <button id="knopFgVerstuur" class="hoofdknop groen">Verklaring versturen</button>
+      <button id="knopFgNieuw" class="tekstknop midden">Leeg formulier beginnen</button>
+    </div>
+
+    <div id="fmDeelLijst" hidden>
+      <h2>Verstuurde formulieren</h2>
+      <div id="fmLijst"></div>
+    </div>
   </main>
 
   <!-- Mijn bus -->

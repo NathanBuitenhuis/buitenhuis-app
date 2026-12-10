@@ -201,3 +201,13 @@ textarea { resize: vertical; }
 .krsuggest button:last-child { border-bottom: 0; }
 .krsuggest button:active { background: #fff3e6; }
 .krsuggest button span { display: block; font-size: 13px; color: #6b7176; margin-top: 2px; }
+
+/* keuring: soort kiezen + formulieren ketel / gasdichtheid */
+.krsoort { display: flex; gap: 6px; background: #fff; border: 1px solid var(--lijn); border-radius: 12px; padding: 4px; margin-bottom: 10px; }
+.krsoort button { flex: 1; min-height: 46px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--zacht); padding: 4px 6px; }
+.krsoort button.aan { background: var(--antraciet); color: #fff; }
+.fmeenheid { flex: 0 0 auto; color: var(--zacht); font-size: 14px; min-width: 40px; }
+.fmwaarde { flex: 0 1 140px; margin: 0; }
+.fgtekst { background: #fff; border: 1px solid var(--lijn); border-radius: 12px; padding: 12px 14px; margin: 0 0 6px; }
+.fmlabel { display: block; font-size: 14px; color: var(--zacht); margin: 10px 0 4px; }
+.krknoppen.fm3 { flex: 1 1 300px; }
