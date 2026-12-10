@@ -56,6 +56,30 @@
     if (!stapel.length) nieuweKaart();
     teken();
     laadLijst();
+    laadSync();
+  }
+
+  /* ---------- nu syncen (de pc van Erik-Jan pakt het op) ---------- */
+  function tekenSync(st) {
+    if (!st) return;
+    let t = 'Gaat vanzelf op werkdagen om 10:00 en 15:00.';
+    if (st.gevraagd) t = 'Sync gevraagd om ' + st.gevraagd + '. ' + (st.online ? 'De pc van Erik-Jan pakt het zo op.' : 'Wacht op de pc van Erik-Jan (staat die aan, met Bouwmakers open?).');
+    else if (st.online) t = 'De pc van Erik-Jan staat klaar' + (st.laatste ? ', laatste sync ' + st.laatste : '') + '.';
+    else t += st.laatste ? ' Laatste sync: ' + st.laatste + '.' : '';
+    if (!st.online && !st.gevraagd && st.gezien) t += ' Pc Erik-Jan laatst gezien: ' + st.gezien + '.';
+    $('scSyncTekst').textContent = t;
+  }
+  async function laadSync() {
+    const r = await BH().api(BH().metSleutel({ actie: 'syncStatus' }), true);
+    if (r && r.ok) tekenSync(r.sync);
+  }
+  async function syncNu() {
+    const r = await BH().api(BH().metSleutel({ actie: 'syncNu' }));
+    if (!r || !r.ok) { BH().toast(serverFout(r)); return; }
+    tekenSync(r.sync); BH().toast(r.melding);
+    // na een minuut of twee de lijst verversen
+    setTimeout(() => { laadLijst(); laadSync(); }, 75000);
+    setTimeout(() => { laadLijst(); laadSync(); }, 150000);
   }
 
   function woLabel(w) { return w ? (w.nr || '') + (w.klant ? ' · ' + w.klant : '') : ''; }
@@ -479,7 +503,8 @@
       setTimeout(() => { const els = document.querySelectorAll('.sckaart'); if (els.length) els[els.length - 1].scrollIntoView({ block: 'center' }); }, 30);
     });
     $('scVerstuur').addEventListener('click', verstuurAlles);
-    $('scVernieuw').addEventListener('click', laadLijst);
+    $('scVernieuw').addEventListener('click', () => { laadLijst(); laadSync(); });
+    $('scSyncNu').addEventListener('click', syncNu);
     $('scLijst').addEventListener('click', klikLijst);
     $('scCamera').addEventListener('change', (e) => bestandenGekozen(e.target.files, true));
     $('scBestand').addEventListener('change', (e) => bestandenGekozen(e.target.files, false));

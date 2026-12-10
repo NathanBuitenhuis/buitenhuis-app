@@ -38,6 +38,7 @@
   const keuringen = [];
   const formulieren = [];
   const scans = [];
+  let demoSync = '';
   let gasNr = 5346;
   const iso = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
   const PLAN = [
@@ -190,6 +191,8 @@
       scans.push(s);
       return { ok: true, melding: 'Scan ontvangen', scan: s };
     }
+    if (req.actie === 'syncStatus') return { ok: true, sync: { online: false, gezien: '', laatste: '', gevraagd: demoSync } };
+    if (req.actie === 'syncNu') { demoSync = new Date().toTimeString().slice(0, 5); return { ok: true, melding: 'Sync gevraagd (testversie: er gebeurt niets).', sync: { online: false, gevraagd: demoSync } }; }
     if (req.actie === 'scanAanpassen') {
       const s = scans.find((x) => x.id === req.id);
       if (!s) return { ok: false, fout: 'Scan niet gevonden' };
