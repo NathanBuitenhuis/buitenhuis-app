@@ -53,7 +53,9 @@
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
     $('knopTerug').hidden = naam !== 'Wo';
     $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Keuring: 'Keuring', Voorraad: 'Voorraad', Login: 'Werkbonnen' }[naam];
-    document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
+    document.querySelectorAll('.tabs button[data-tab], .meermenu button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
+    $('tabMeer').classList.toggle('actief', ['Keuring', 'Bus', 'Voorraad'].indexOf(naam) >= 0);
+    $('meerMenu').hidden = true;
     if (!terug) geschiedenis.push(naam);
     if (naam === 'Keuring' && kr && !kr.getekend) setTimeout(krTekenWis, 30);
     window.scrollTo(0, 0);
@@ -108,16 +110,50 @@
     if (verschil === 1) return 'Morgen';
     return DAGEN[x.getDay()].replace(/^./, (c) => c.toUpperCase()) + ' ' + d.split('-').reverse().slice(0, 2).join('-');
   }
+  /* Lange klantnamen uit Bouwmakers inkorten, bv.
+     "Beekbergen - Droompark Beekbergen - Hoge Bergweg 16 (ingang blauw) EuroParcs Beekbergen" -> "EuroParcs Beekbergen" */
+  function kortNaam(k) {
+    k = String(k || '').trim();
+    if (k.indexOf(' - ') < 0 && k.length <= 40) return k;
+    const naHaakje = k.indexOf(')') >= 0 ? k.slice(k.lastIndexOf(')') + 1).trim() : '';
+    if (naHaakje.length >= 3) return naHaakje;
+    const delen = k.split(' - ').map((x) => x.trim()).filter(Boolean);
+    if (delen.length >= 2) return delen[1];
+    return k;
+  }
+  function planTijd(p) {
+    if (p.start === '08:00' && (p.eind === '17:00' || !p.eind)) return 'Hele dag';
+    return p.start + (p.eind ? ' – ' + p.eind : '');
+  }
   function tekenPlanning() {
     const lijst = data.planning || [];
     const gedaan = {};
     (data.werkbonnen || []).forEach((b) => { gedaan[b.wo] = true; });
-    let html = '', dag = '';
+    const dagen = [], perDag = {};
     lijst.forEach((p, i) => {
-      if (p.datum !== dag) { dag = p.datum; html += '<h2>' + esc(dagNaam(dag)) + '</h2>'; }
-      html += '<button class="kaart plan' + (gedaan[p.wo] ? ' gedaan' : '') + '" data-plan="' + i + '"><div class="wonr">' + esc(p.start) + (p.eind ? ' – ' + esc(p.eind) : '') + (p.nr ? ' · ' + esc(p.nr) : '') +
-        (data.kantoor && p.wie ? ' · ' + esc(p.wie) : '') + (gedaan[p.wo] ? ' <span class="vink">✔ werkbon</span>' : '') + '</div>' +
-        '<div class="t">' + esc(p.klant || 'Geen klant') + '</div><div class="klein">' + esc(p.adres) + '</div>' + (p.oms ? '<div class="klein oms">' + esc(p.oms) + '</div>' : '') + '</button>';
+      if (!perDag[p.datum]) { perDag[p.datum] = { volgorde: [], groepen: {} }; dagen.push(p.datum); }
+      const d = perDag[p.datum], naam = kortNaam(p.klant) || 'Geen klant';
+      if (!d.groepen[naam]) { d.groepen[naam] = { lang: [], items: [] }; d.volgorde.push(naam); }
+      const g = d.groepen[naam];
+      const lang = [p.klant !== naam ? p.klant : '', p.adres].filter(Boolean).join(' · ');
+      if (lang && g.lang.indexOf(lang) < 0) g.lang.push(lang);
+      g.items.push({ p: p, i: i });
+    });
+    const regel = (p, i, metNaam) => '<button class="kaart plan' + (gedaan[p.wo] ? ' gedaan' : '') + '" data-plan="' + i + '">' +
+      '<div class="wonr">' + esc(planTijd(p)) + (p.nr ? ' · ' + esc(p.nr) : '') + (data.kantoor && p.wie ? ' · ' + esc(p.wie) : '') + (gedaan[p.wo] ? ' <span class="vink">✔ werkbon</span>' : '') + '</div>' +
+      (metNaam ? '<div class="t">' + esc(kortNaam(p.klant) || 'Geen klant') + '</div>' + (p.adres ? '<div class="klein">' + esc(p.adres) + '</div>' : '') : '') +
+      (p.oms ? '<div class="' + (metNaam ? 'klein oms' : 't') + '">' + esc(p.oms) + '</div>' : '') + '</button>';
+    let html = '';
+    dagen.forEach((dag) => {
+      const d = perDag[dag];
+      html += '<h2>' + esc(dagNaam(dag)) + ' <span class="telling">· ' + lijst.filter((p) => p.datum === dag).length + ' klussen</span></h2>';
+      d.volgorde.forEach((naam) => {
+        const g = d.groepen[naam];
+        if (g.items.length === 1) { html += '<div class="kaarten" style="margin-bottom:8px">' + regel(g.items[0].p, g.items[0].i, true) + '</div>'; return; }
+        html += '<div class="parkgroep"><div class="parkkop"><div class="t">' + esc(naam) + ' <span class="telling">· ' + g.items.length + ' klussen</span></div>' +
+          (g.lang.length ? '<div class="klein">' + esc(g.lang[0]) + '</div>' : '') + '</div>' +
+          g.items.map((x) => regel(x.p, x.i, false)).join('') + '</div>';
+      });
     });
     $('planLijst').innerHTML = html || '<div class="leeg">Er staat deze week niets voor je in de planning. Staat je klus er niet bij? Zoek hem bij <b>Werkorders</b>.</div>';
   }
@@ -938,10 +974,14 @@
     koppelTeken();
     $('knopVerstuur').addEventListener('click', verstuur);
     $('zoekWo').addEventListener('input', tekenLijst);
-    document.querySelector('.tabs').addEventListener('click', (e) => {
+    const tabKlik = (e) => {
+      if (e.target.closest('[data-meer]')) { e.stopPropagation(); $('meerMenu').hidden = !$('meerMenu').hidden; return; }
       const b = e.target.closest('button[data-tab]');
       if (b) { stopLuisteren(); toon(b.dataset.tab); }
-    });
+    };
+    document.querySelector('.tabs').addEventListener('click', tabKlik);
+    $('meerMenu').addEventListener('click', tabKlik);
+    document.addEventListener('click', (e) => { if (!e.target.closest('#meerMenu, #tabMeer')) $('meerMenu').hidden = true; });
     ['lijstMijn', 'lijstAndere'].forEach((id) => $(id).addEventListener('click', (e) => {
       const b = e.target.closest('[data-wo]');
       if (b) openWo(b.dataset.wo);
