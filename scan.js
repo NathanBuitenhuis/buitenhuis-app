@@ -17,6 +17,7 @@
   let doelKaart = null;       // kaartje waar de volgende pagina bij komt
   let lijst = null;           // gescande opnames van de server
   let open_ = {};             // welke scans staan open om na te kijken
+  let zeker_ = {};            // eerste tik op "verwijderen" gehad
   let bezig = false;
 
   /* ---------- concept bewaren in IndexedDB (localStorage is te klein voor foto's) ---------- */
@@ -422,19 +423,20 @@
     else if (!lijst) { lijst = []; if (r && r.fout) $('scLijst').innerHTML = '<div class="leeg">' + esc(serverFout(r)) + '</div>'; }
     if (r && r.ok) tekenLijst();
   }
-  const STATUS = { 'nieuw': ['verstuurd', 'nieuw'], 'in Bouwmakers': ['in Bouwmakers', 'geboekt'], 'offerte klaar': ['offerte klaar', 'geboekt'] };
+  const STATUS = { 'nieuw': ['verstuurd', 'nieuw'], 'in Bouwmakers': ['in Bouwmakers', 'geboekt'], 'offerte klaar': ['offerte klaar', 'geboekt'], 'verwijderd': ['verwijderd', 'geannuleerd'] };
   function tekenLijst() {
     if (!lijst) return;
     $('scLijst').innerHTML = lijst.map((s) => {
       const st = STATUS[s.status] || [s.status || 'verstuurd', 'nieuw'];
       const u = s.uitgelezen || {};
       const kop = (s.werkorderNr || u.werkorderNr || 'W-nummer?') + ' · ' + (s.klant || u.klant || 'klant onbekend');
-      return '<div class="scscan"><div class="boeking"><div class="info"><b>' + esc(kop) + '</b><div class="klein">' + esc(s.tijd) + ' · ' + s.paginas + ' pag.' +
+      return '<div class="scscan' + (s.status === 'verwijderd' ? ' scverwijderd' : '') + '"><div class="boeking"><div class="info"><b>' + esc(kop) + '</b><div class="klein">' + esc(s.tijd) + ' · ' + s.paginas + ' pag.' +
         (s.offerte ? ' · offerte ' + esc(s.offerte) : '') + (s.notitie ? ' · ' + esc(s.notitie) : '') + '</div>' +
         (s.opmerking ? '<div class="klein scopm">' + esc(s.opmerking) + '</div>' : '') + '</div>' +
         '<span class="status ' + st[1] + '">' + esc(st[0]) + '</span>' +
         (s.pdf ? '<button class="status geboekt pdfknop" data-pdf="scan" data-id="' + esc(s.id) + '">PDF</button>' : '') + '</div>' +
         (s.status === 'nieuw' ? '<button class="tekstknop scnakijk" data-nakijk="' + esc(s.id) + '">' + (open_[s.id] ? 'Dichtklappen' : 'Nakijken / aanpassen') + '</button>' : '') +
+        (s.status === 'verwijderd' ? '<button class="tekstknop" data-terug="' + esc(s.id) + '">Terugzetten</button>' : '') +
         (open_[s.id] && s.status === 'nieuw' ? nakijkForm(s) : '') + '</div>';
     }).join('') || '<div class="leeg">Nog niets gescand.</div>';
   }
@@ -450,7 +452,8 @@
       '<label>Aantal man<input data-v="personen" inputmode="numeric" value="' + esc(u.personen == null ? '' : u.personen) + '"></label>' +
       '<label>Km<input data-v="km" inputmode="decimal" value="' + esc(u.km == null ? '' : u.km) + '"></label></div>' +
       '<label>Navragen <span class="zacht">(één per regel)</span><textarea data-v="navragen" rows="3">' + esc((u.navragen || []).join('\n')) + '</textarea></label>' +
-      '<button class="hoofdknop" data-scanopslaan="' + id + '">Wijzigingen opslaan</button></div>';
+      '<button class="hoofdknop" data-scanopslaan="' + id + '">Wijzigingen opslaan</button>' +
+      '<button class="tekstknop scverwijder" data-scanweg="' + id + '">' + (zeker_[s.id] ? 'Zeker weten? Tik nog een keer om te verwijderen' : 'Scan verwijderen (gaat dan niet naar Bouwmakers)') + '</button></div>';
   }
   function matRij(id, m, i) {
     return '<div class="scmatrij"><input data-m="aantal" inputmode="decimal" value="' + esc(m.aantal == null ? '' : m.aantal) + '" placeholder="aantal">' +
@@ -479,6 +482,15 @@
     if (plus) { const vak = plus.closest('.scnakijken'); vak.querySelector('.scmat').insertAdjacentHTML('beforeend', matRij(plus.dataset.matplus, {}, 0)); return; }
     const weg = e.target.closest('[data-matweg]');
     if (weg) { weg.closest('.scmatrij').remove(); return; }
+    const sw = e.target.closest('[data-scanweg]');
+    if (sw) {
+      const id = sw.dataset.scanweg;
+      if (!zeker_[id]) { zeker_[id] = true; tekenLijst(); setTimeout(() => { if (zeker_[id]) { zeker_[id] = false; tekenLijst(); } }, 5000); return; }
+      zeker_[id] = false;
+      return statusWijzig('scanVerwijderen', id);
+    }
+    const tz = e.target.closest('[data-terug]');
+    if (tz) return statusWijzig('scanTerugzetten', tz.dataset.terug);
     const ops = e.target.closest('[data-scanopslaan]');
     if (ops) {
       const vak = ops.closest('.scnakijken');
@@ -488,6 +500,14 @@
       if (r.scan && r.scan.werkorderId) open_[r.scan.id] = false;
       tekenLijst(); BH().toast(r.melding || 'Opgeslagen');
     }
+  }
+
+  async function statusWijzig(actie, id) {
+    const r = await BH().api(BH().metSleutel({ actie, id }));
+    if (!r || !r.ok) { BH().toast(serverFout(r)); return; }
+    if (r.scan) lijst = lijst.map((x) => x.id === r.scan.id ? r.scan : x);
+    open_[id] = false;
+    tekenLijst(); BH().toast(r.melding || 'Klaar');
   }
 
   function koppel() {
@@ -505,6 +525,12 @@
     $('scVerstuur').addEventListener('click', verstuurAlles);
     $('scVernieuw').addEventListener('click', () => { laadLijst(); laadSync(); });
     $('scSyncNu').addEventListener('click', syncNu);
+    $('scNavragen').addEventListener('click', async () => {
+      const w = window.open('', '_blank');
+      const r = await BH().api(BH().metSleutel({ actie: 'navragenDoc' }));
+      if (!r || !r.ok || !r.url) { if (w) w.close(); BH().toast(serverFout(r)); return; }
+      if (w) w.location.href = r.url; else location.href = r.url;
+    });
     $('scLijst').addEventListener('click', klikLijst);
     $('scCamera').addEventListener('change', (e) => bestandenGekozen(e.target.files, true));
     $('scBestand').addEventListener('change', (e) => bestandenGekozen(e.target.files, false));

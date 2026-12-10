@@ -92,6 +92,8 @@
     finally { bezig = false; }
   }
   function wacht(o) {
+    o = Object.assign({ endpoint: '', syncSleutel: localStorage.getItem('bh_sync') }, o || {});
+    if (!o.endpoint) throw new Error('endpoint ontbreekt');
     opties = o;
     stop();
     timer = setInterval(tik, (o.elkeSeconden || 60) * 1000);

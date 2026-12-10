@@ -191,8 +191,17 @@
       scans.push(s);
       return { ok: true, melding: 'Scan ontvangen', scan: s };
     }
+    if (req.actie === 'navragenDoc') return { ok: false, fout: 'In de testversie is er geen Google Doc.' };
     if (req.actie === 'syncStatus') return { ok: true, sync: { online: false, gezien: '', laatste: '', gevraagd: demoSync } };
     if (req.actie === 'syncNu') { demoSync = new Date().toTimeString().slice(0, 5); return { ok: true, melding: 'Sync gevraagd (testversie: er gebeurt niets).', sync: { online: false, gevraagd: demoSync } }; }
+    if (req.actie === 'scanVerwijderen' || req.actie === 'scanTerugzetten') {
+      const s = scans.find((x) => x.id === req.id);
+      if (!s) return { ok: false, fout: 'Scan niet gevonden' };
+      const weg = req.actie === 'scanVerwijderen';
+      if (s.status !== (weg ? 'nieuw' : 'verwijderd')) return { ok: false, fout: weg ? 'Deze scan staat al in Bouwmakers.' : 'Deze scan is niet verwijderd.' };
+      s.status = weg ? 'verwijderd' : 'nieuw';
+      return { ok: true, melding: weg ? 'Scan verwijderd, gaat niet naar Bouwmakers' : 'Scan teruggezet', scan: s };
+    }
     if (req.actie === 'scanAanpassen') {
       const s = scans.find((x) => x.id === req.id);
       if (!s) return { ok: false, fout: 'Scan niet gevonden' };
