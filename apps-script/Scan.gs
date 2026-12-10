@@ -13,6 +13,8 @@
  *      var fa = formulierActie_(req, wie); if (fa) return fa;
  *    deze regel toevoegen:
  *      var sa = scanActie_(req, wie); if (sa) return sa;
+ *    En (voor de sync, stap 3) als EERSTE regel in verwerk_(req), boven "if (req.sync)":
+ *      var ss = scanSyncActie_(req); if (ss) return ss;
  * 3. Opslaan > Implementeren > Implementaties beheren > potlood > Nieuwe versie (zelfde /exec-URL).
  *    Bij de vraag om toegang: toestaan (Drive, Spreadsheet, externe verbinding).
  *
@@ -32,7 +34,7 @@ var SC = { id: 0, tijd: 1, wie: 2, woId: 3, wo: 4, klant: 5, notitie: 6, pag: 7,
 function scanActie_(req, wie) {
   if (!req) return null;
   var a = req.actie;
-  if (['scan', 'scans', 'scanAanpassen'].indexOf(a) < 0 && !(a === 'pdf' && req.soort === 'scan')) return null;
+  if (['scan', 'scans', 'scanAanpassen', 'syncNu', 'syncStatus'].indexOf(a) < 0 && !(a === 'pdf' && req.soort === 'scan')) return null;
   if (wie && typeof wie === 'object') wie = wie.naam || wie.name || '';
   wie = String(wie || '');
   if (!scanIsKantoor_(wie)) return { ok: false, fout: 'Scannen is alleen voor kantoor.' };
@@ -40,6 +42,8 @@ function scanActie_(req, wie) {
     if (a === 'scan') return scanOntvang_(req, wie);
     if (a === 'scans') return { ok: true, scans: scanLijst_() };
     if (a === 'scanAanpassen') return scanAanpassen_(req, wie);
+    if (a === 'syncNu') return syncNuVragen_(wie);
+    if (a === 'syncStatus') return { ok: true, sync: syncStatus_() };
     return scanPdf_(req);
   } catch (e) {
     console.error('Scan fout: ' + (e && e.stack || e));
@@ -199,6 +203,75 @@ function scanAanpassen_(req, wie) {
   return { ok: true, melding: wo ? 'Opgeslagen, gekoppeld aan ' + wo.nr : 'Opgeslagen, maar het W-nummer is niet gevonden', scan: scanAlsObject_(w) };
 }
 
+/* ---------- sync naar Bouwmakers (alleen met de sync-sleutel) ----------
+ * Het sync-script in een ingelogd Bouwmakers-tabblad (pc Erik-Jan) vraagt:
+ *   nieuweScans    -> scans met status 'nieuw' en een werkorder, met pdf (base64) en uitgelezen gegevens
+ *   scanGemarkeerd -> status / Bouwmakers / Offerte / Opmerking bijwerken
+ *   syncVraag      -> "is er op Nu syncen gedrukt?" (en: de pc is online)
+ */
+function scanSyncActie_(req) {
+  if (!req || !req.sync || ['nieuweScans', 'scanGemarkeerd', 'syncVraag'].indexOf(req.actie) < 0) return null;
+  var goed = PropertiesService.getScriptProperties().getProperty('SYNC_SLEUTEL');
+  if (!goed || req.sync !== goed) { Utilities.sleep(1000); return { ok: false, fout: 'Geen toegang.' }; }
+  try {
+    var p = PropertiesService.getScriptProperties();
+    p.setProperty('SYNC_GEZIEN', String(Date.now()));
+    if (req.actie === 'syncVraag') {
+      var nu = p.getProperty('SYNC_NU') || '';
+      if (nu) { p.deleteProperty('SYNC_NU'); p.setProperty('SYNC_GESTART', String(Date.now())); }
+      return { ok: true, nu: !!nu, door: nu ? nu.split('|')[1] || '' : '' };
+    }
+    if (req.actie === 'nieuweScans') return { ok: true, scans: scanNieuwVoorSync_(Number(req.max) || 5) };
+    return scanMarkeer_(req);
+  } catch (e) {
+    console.error('Scan-sync fout: ' + (e && e.stack || e));
+    return { ok: false, fout: String(e && e.message || e) };
+  }
+}
+function scanNieuwVoorSync_(max) {
+  var sh = scanTab_(), n = sh.getLastRow();
+  if (n < 2) return [];
+  return sh.getRange(2, 1, n - 1, SCAN_KOP.length).getValues()
+    .filter(function (r) { return r[SC.id] && r[SC.status] === 'nieuw' && r[SC.woId] && r[SC.pdf]; })
+    .slice(0, Math.min(max, 5)).map(function (r) {
+      var f = DriveApp.getFileById(r[SC.pdf]), o = scanAlsObject_(r);
+      o.pdfNaam = f.getName();
+      o.pdfData = Utilities.base64Encode(f.getBlob().getBytes());
+      o.datum = r[SC.tijd] instanceof Date ? Utilities.formatDate(r[SC.tijd], scanTz_(), 'dd-MM-yyyy') : '';
+      return o;
+    });
+}
+function scanMarkeer_(req) {
+  var sh = scanTab_(), gev = scanRij_(sh, req.id);
+  if (!gev) return { ok: false, fout: 'Scan niet gevonden' };
+  var w = gev.waarden;
+  if (req.status) w[SC.status] = String(req.status);
+  if (req.bouwmakers != null) w[SC.bm] = String(req.bouwmakers);
+  if (req.offerte != null) w[SC.offerte] = String(req.offerte);
+  if (req.opmerking) w[SC.opm] = [w[SC.opm], String(req.opmerking)].filter(String).join('; ').slice(0, 2000);
+  sh.getRange(gev.rij, 1, 1, w.length).setValues([w]);
+  PropertiesService.getScriptProperties().setProperty('SYNC_LAATSTE', String(Date.now()));
+  return { ok: true };
+}
+
+/* ---------- knop "Nu syncen" in de app ---------- */
+function syncNuVragen_(wie) {
+  var p = PropertiesService.getScriptProperties();
+  p.setProperty('SYNC_NU', Date.now() + '|' + wie);
+  return { ok: true, melding: 'Sync gevraagd. De pc van Erik-Jan pakt het binnen een minuut op als die aan staat.', sync: syncStatus_() };
+}
+function syncStatus_() {
+  var p = PropertiesService.getScriptProperties();
+  var t = function (k) { var v = Number(p.getProperty(k) || 0); return v ? Utilities.formatDate(new Date(v), scanTz_(), 'dd-MM HH:mm') : ''; };
+  var gezien = Number(p.getProperty('SYNC_GEZIEN') || 0);
+  var nu = p.getProperty('SYNC_NU') || '';
+  return {
+    online: !!gezien && Date.now() - gezien < 3 * 60 * 1000,
+    gezien: t('SYNC_GEZIEN'), laatste: t('SYNC_LAATSTE'), gestart: t('SYNC_GESTART'),
+    gevraagd: nu ? Utilities.formatDate(new Date(Number(nu.split('|')[0])), scanTz_(), 'HH:mm') : ''
+  };
+}
+
 /* ---------- lijst en pdf ---------- */
 function scanLijst_() {
   var sh = scanTab_(), n = sh.getLastRow();
@@ -212,7 +285,7 @@ function scanAlsObject_(r) {
     id: r[SC.id], tijd: r[SC.tijd] instanceof Date ? Utilities.formatDate(r[SC.tijd], scanTz_(), 'dd-MM HH:mm') : String(r[SC.tijd]),
     wie: r[SC.wie], werkorderId: String(r[SC.woId] || ''), werkorderNr: String(r[SC.wo] || ''), klant: String(r[SC.klant] || ''),
     notitie: String(r[SC.notitie] || ''), paginas: Number(r[SC.pag]) || 0, uitgelezen: uit, pdf: r[SC.pdf] ? 'ja' : '',
-    status: String(r[SC.status] || 'nieuw'), offerte: String(r[SC.offerte] || ''), opmerking: String(r[SC.opm] || '')
+    status: String(r[SC.status] || 'nieuw'), bouwmakers: String(r[SC.bm] || ''), offerte: String(r[SC.offerte] || ''), opmerking: String(r[SC.opm] || '')
   };
 }
 function scanPdf_(req) {
