@@ -201,3 +201,11 @@ textarea { resize: vertical; }
 .krsuggest button:last-child { border-bottom: 0; }
 .krsuggest button:active { background: #fff3e6; }
 .krsuggest button span { display: block; font-size: 13px; color: #6b7176; margin-top: 2px; }
+
+/* Beheer */
+.bhdelen { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.bhdelen .keuze { text-align: center; font-weight: 600; }
+.bhklein { width: auto; margin: 0; padding: 8px 14px; }
+.bhpin { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; color: var(--tekst); }
+.bhweg { color: var(--rood); }
+#bhForm { margin-bottom: 14px; }

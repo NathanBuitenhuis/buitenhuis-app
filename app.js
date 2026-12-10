@@ -46,18 +46,19 @@
   }
 
   /* ---------- schermen ---------- */
-  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad'];
+  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer'];
   function toon(naam, terug) {
     SCHERMEN.forEach((s) => { $('scherm' + s).hidden = s !== naam; });
     $('tabs').hidden = naam === 'Login';
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
     $('knopTerug').hidden = naam !== 'Wo';
-    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Keuring: 'Keuring', Voorraad: 'Voorraad', Login: 'Werkbonnen' }[naam];
+    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Keuring: 'Keuring', Voorraad: 'Voorraad', Beheer: 'Beheer', Login: 'Werkbonnen' }[naam];
     document.querySelectorAll('.tabs button[data-tab], .meermenu button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
-    $('tabMeer').classList.toggle('actief', ['Keuring', 'Bus', 'Voorraad'].indexOf(naam) >= 0);
+    $('tabMeer').classList.toggle('actief', ['Keuring', 'Bus', 'Voorraad', 'Beheer'].indexOf(naam) >= 0);
     $('meerMenu').hidden = true;
     if (!terug) geschiedenis.push(naam);
     if (naam === 'Keuring' && kr && !kr.getekend) setTimeout(krTekenWis, 30);
+    if (naam === 'Beheer' && window.BEHEER) window.BEHEER.open();
     window.scrollTo(0, 0);
   }
 
@@ -82,6 +83,7 @@
     $('busNaam').textContent = r.bus || 'geen bus';
     $('busNaam').hidden = !r.bus;
     $('tabVoorraad').hidden = !r.kantoor;
+    if (window.BEHEER) window.BEHEER.check(r.naam);
     tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); tekenKeuringen(); tekenKrMail(); if (r.kantoor) tekenVoorraad();
   }
 
@@ -948,7 +950,7 @@
   function koppel() {
     $('knopLogin').addEventListener('click', login);
     $('inPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
-    $('knopUit').addEventListener('click', () => { wis(); data = null; toonLogin(); });
+    $('knopUit').addEventListener('click', () => { wis(); data = null; if (window.BEHEER) window.BEHEER.uit(); toonLogin(); });
     $('knopTerug').addEventListener('click', () => { stopLuisteren(); bewaarConcept(); toon(geschiedenis.filter((x) => x !== 'Wo').pop() || 'Planning'); });
     $('planLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
     $('bonKlussen').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
@@ -1031,6 +1033,8 @@
       verwerkData(r); toast(r.melding); $('tlAantal').value = ''; $('tlMin').value = ''; $('tlArtZoek').value = ''; gekozen.tl = null;
     });
   }
+
+  window.BH = { api: api, esc: esc, toast: toast, data: () => data };
 
   async function start() {
     koppel();
