@@ -36,6 +36,8 @@
   const werkbonnen = [];
   const opnames = [];
   const keuringen = [];
+  const formulieren = [];
+  let gasNr = 5346;
   const iso = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
   const PLAN = [
     { datum: iso(0), start: '08:00', eind: '10:00', mwId: '18', wie: 'Joas', wo: '1', nr: 'W-09001', klant: 'Voorbeeldpark', adres: 'Kavel 12, Apeldoorn', oms: 'Onderhoud cv-ketel, sleutel bij receptie' },
@@ -152,6 +154,18 @@
       keuringen.push({ email: req.kop.email || '', gemaild: req.mailen ? 'ja' : '', id: 'KR-' + keuringen.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, klant: req.kop.opdrachtgever || req.kop.park, plaats: req.kop.plaats, eind: req.eindresultaat, pdf: '' });
       window.LAATSTE_KEURING = req;
       return Object.assign(data(m), { melding: 'Keuring is opgeslagen' + (req.mailen ? ' en gemaild naar ' + req.kop.email : '') });
+    }
+    const kantoorFm = m.rol !== 'monteur';
+    if (req.actie === 'formulieren') return { ok: true, formulieren: formulieren.filter((f) => kantoorFm || f.wie === m.naam).slice().reverse() };
+    if (req.actie === 'formulier') {
+      const v = req.velden || {};
+      if (['ketel', 'gasdicht', 'fotos'].indexOf(req.soort) < 0) return { ok: false, fout: 'Onbekend formulier' };
+      if (req.soort === 'gasdicht' && !req.handtekening) return { ok: false, fout: 'Paraaf / handtekening ontbreekt.' };
+      const nummer = req.soort === 'gasdicht' ? String(++gasNr) : '';
+      formulieren.push({ id: 'FM-' + formulieren.length, soort: req.soort, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam,
+        klant: v.klant || v.naam || '', locatie: [v.locatie, v.kavel].filter(Boolean).join(' '), nummer: nummer, titel: req.soort === 'ketel' ? v.soort : v.titel || '', fotos: (req.fotos || []).length, pdf: '' });
+      window.LAATSTE_FORMULIER = req;
+      return { ok: true, melding: req.soort === 'gasdicht' ? 'Gasdichtheidsverklaring nr. ' + nummer + ' is opgeslagen' : req.soort === 'ketel' ? 'Opleverrapportage is opgeslagen' : "Foto's zijn opgeslagen", formulieren: formulieren.filter((f) => kantoorFm || f.wie === m.naam).slice().reverse() };
     }
     if (req.actie === 'klanten') {
       const q = String(req.q || '').toLowerCase();
