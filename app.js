@@ -72,6 +72,7 @@
     $('inPin').value = '';
     verwerkData(r);
     toon('Planning');
+    aiCheck();
   }
 
   function verwerkData(r) {
@@ -252,8 +253,10 @@
 
   let micDoel = null;     // { vak, tip, knop, scheiding, klaar }
   function startLuisteren(doel) {
+    if (aiBezig) { toast('Even wachten, ik schrijf het nog uit'); return; }
     if (luistert || wilLuisteren) { stopLuisteren(); return; }
     micDoel = doel;
+    if (aiSpraak && navigator.mediaDevices && window.MediaRecorder) { aiStart(doel); return; }
     // Dicteren via het toetsenbord van de telefoon verstaat Nederlands veel beter dan spraak in de browser.
     if (DICTEER || !SR) {
       const vak = $(doel.vak);
@@ -336,6 +339,7 @@
   }
 
   function stopLuisteren() {
+    if (rec) { if (rec.state !== 'inactive') try { rec.stop(); } catch (e) { /* niets */ } return; }
     wilLuisteren = false;
     if (herkenner) try { herkenner.stop(); } catch (e) { /* niets */ }
     if (!luistert) return;
@@ -349,6 +353,85 @@
     const k = $(micDoel.knop);
     k.classList.toggle('luistert', aan);
     k.innerHTML = aan ? '<span>⏹</span>Stop' : '<span>🎤</span>Inspreken';
+  }
+
+  /* ---------- spraak via AI (opnemen, Apps Script laat het uitschrijven) ---------- */
+  // Aan als de server 'spraakAan' met aan:true beantwoordt (AI-sleutel staat in Script Properties).
+  // Anders blijft het dicteren via het toetsenbord.
+  let aiSpraak = false;
+  let aiBezig = false;
+  let rec = null;
+  const AI_MAX_SEC = 300;
+  async function aiCheck() {
+    if (DEMO) return;
+    const r = await api(metSleutel({ actie: 'spraakAan' }), true);
+    aiSpraak = !!(r && r.ok && r.aan);
+    if (aiSpraak) $('opTip').textContent = 'Loop rustig rond en vertel alles: wat er kapot is, wat er moet gebeuren, welk materiaal met maten, en hoe lang je denkt dat het duurt. Tik op Inspreken en praat. Klaar? Tik op Stop.';
+  }
+  async function aiStart(doel) {
+    let stroom;
+    try {
+      stroom = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      $(doel.tip).hidden = false;
+      $(doel.tip).textContent = 'Geef de app toestemming voor de microfoon (instellingen van je telefoon), of gebruik de microfoon op je toetsenbord.';
+      return;
+    }
+    const soorten = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
+    const soort = soorten.find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    const stukken = [];
+    try { rec = new MediaRecorder(stroom, soort ? { mimeType: soort, audioBitsPerSecond: 32000 } : {}); } catch (e) { rec = new MediaRecorder(stroom); }
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) stukken.push(e.data); };
+    rec.onstop = () => {
+      stroom.getTracks().forEach((t) => t.stop());
+      const mime = (rec.mimeType || soort || 'audio/webm').split(';')[0];
+      rec = null;
+      clearInterval(startLuisteren.klok);
+      aiVerstuur(doel, new Blob(stukken, { type: mime }), mime);
+    };
+    const begon = Date.now();
+    const klok = () => { const s = Math.round((Date.now() - begon) / 1000); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); };
+    $(doel.tip).hidden = false;
+    $(doel.tip).textContent = '🔴 Ik neem op (0:00). Praat maar, pauzeren mag. Tik op Stop als je klaar bent.';
+    clearInterval(startLuisteren.klok);
+    startLuisteren.klok = setInterval(() => {
+      if (!rec) { clearInterval(startLuisteren.klok); return; }
+      if (Date.now() - begon > AI_MAX_SEC * 1000) { stopLuisteren(); return; }
+      $(doel.tip).textContent = '🔴 Ik neem op (' + klok() + '). Praat maar, pauzeren mag. Tik op Stop als je klaar bent.';
+    }, 1000);
+    rec.start(1000);
+    zetMic(true);
+  }
+  function naarBase64(blob) {
+    return new Promise((ok, mis) => {
+      const fr = new FileReader();
+      fr.onload = () => ok(String(fr.result).split(',')[1] || '');
+      fr.onerror = mis;
+      fr.readAsDataURL(blob);
+    });
+  }
+  async function aiVerstuur(doel, blob, mime) {
+    zetMic(false);
+    if (blob.size < 2000) { $(doel.tip).textContent = 'Ik hoorde niets. Probeer het nog eens.'; return; }
+    aiBezig = true;
+    const k = $(doel.knop);
+    k.disabled = true;
+    $(doel.tip).textContent = '⏳ Even uitschrijven…';
+    let r;
+    try { r = await api(metSleutel({ actie: 'transcribeer', audio: await naarBase64(blob), mime: mime }), true); } catch (e) { r = null; }
+    aiBezig = false;
+    k.disabled = false;
+    const tekst = r && r.ok && r.tekst ? String(r.tekst).trim() : '';
+    if (!tekst) {
+      $(doel.tip).textContent = 'Uitschrijven lukte niet' + (r && r.fout ? ' (' + r.fout + ')' : '') + '. Typ het, of gebruik de microfoon op je toetsenbord.';
+      return;
+    }
+    const vak = $(doel.vak);
+    const al = vak.value.trim();
+    vak.value = (!al ? '' : /[.!?,;:]$/.test(al) ? al + ' ' : al + doel.scheiding) + tekst;
+    if (doel.tipNa) $(doel.tip).textContent = doel.tipNa; else $(doel.tip).hidden = true;
+    if (doel.bewaar) doel.bewaar(); else bewaarConcept();
+    if (doel.klaar) doel.klaar();
   }
 
   /* ---------- werkbontekst netjes maken ---------- */
@@ -1000,6 +1083,7 @@
     if (!r.ok) { if (!r.opnieuw) toonLogin(r.fout); return; }
     verwerkData(r);
     toon('Planning');
+    aiCheck();
   }
   start();
 })();
