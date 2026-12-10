@@ -290,10 +290,16 @@ function planSamen_(metWeg) {
     if (a && String(a.Soort) === 'wijzig') PLAN_VELDEN.forEach(function (k) { n[k] = a[k]; });
     uit.push({ sleutel: sl, status: a ? (String(a.Soort) === 'weg' ? 'weg' : 'aangepast') : 'bouwmakers', o: n });
   });
+  var ids = null;
   aanp.lijst.forEach(function (a) {
     if (String(a.Soort) !== 'nieuw') return;
     var n = {};
     PLAN_VELDEN.forEach(function (k) { n[k] = a[k]; });
+    // Medewerker ID leeg? Dan opzoeken op naam (de app koppelt monteurs op dat ID)
+    if (!String(n['Medewerker ID'] || '').trim() && String(n.Medewerker || '').trim()) {
+      if (!ids) { ids = {}; planObjecten_(beheerMwBlad_()).forEach(function (m) { ids[beheerNorm_(m.Naam)] = String(m['Bouwmakers ID'] || ''); }); }
+      n['Medewerker ID'] = ids[beheerNorm_(n.Medewerker)] || '';
+    }
     uit.push({ sleutel: String(a.Sleutel), status: 'nieuw', o: n });
   });
   return uit;
