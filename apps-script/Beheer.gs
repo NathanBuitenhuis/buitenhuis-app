@@ -272,7 +272,13 @@ function planAanpassingen_() {
 }
 
 /* Gebruik in Code.gs in plaats van rijen_('Planning'): zelfde soort objecten, met de aanpassingen erin. */
-function planningRijen_() { return planSamen_().map(function (x) { return x.o; }); }
+function planningRijen_() {
+  try { return planSamen_().map(function (x) { return x.o; }); } catch (err) {
+    // Gaat er iets mis met de aanpassingen, dan in elk geval de gewone planning laten zien
+    console.error('Planning aanpassingen fout: ' + (err && err.stack || err));
+    return planObjecten_(beheerPlanBlad_()).map(function (o) { delete o._rij; return o; });
+  }
+}
 
 function planSamen_(metWeg) {
   var basis = planObjecten_(beheerPlanBlad_()), aanp = planAanpassingen_(), uit = [];
