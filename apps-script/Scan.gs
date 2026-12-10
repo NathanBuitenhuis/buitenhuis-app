@@ -34,7 +34,7 @@ var SC = { id: 0, tijd: 1, wie: 2, woId: 3, wo: 4, klant: 5, notitie: 6, pag: 7,
 function scanActie_(req, wie) {
   if (!req) return null;
   var a = req.actie;
-  if (['scan', 'scans', 'scanAanpassen', 'syncNu', 'syncStatus', 'navragenDoc'].indexOf(a) < 0 && !(a === 'pdf' && req.soort === 'scan')) return null;
+  if (['scan', 'scans', 'scanAanpassen', 'scanVerwijderen', 'scanTerugzetten', 'syncNu', 'syncStatus', 'navragenDoc'].indexOf(a) < 0 && !(a === 'pdf' && req.soort === 'scan')) return null;
   if (wie && typeof wie === 'object') wie = wie.naam || wie.name || '';
   wie = String(wie || '');
   if (!scanIsKantoor_(wie)) return { ok: false, fout: 'Scannen is alleen voor kantoor.' };
@@ -42,6 +42,8 @@ function scanActie_(req, wie) {
     if (a === 'scan') return scanOntvang_(req, wie);
     if (a === 'scans') return { ok: true, scans: scanLijst_() };
     if (a === 'scanAanpassen') return scanAanpassen_(req, wie);
+    if (a === 'scanVerwijderen') return scanVerwijder_(req, wie, true);
+    if (a === 'scanTerugzetten') return scanVerwijder_(req, wie, false);
     if (a === 'syncNu') return syncNuVragen_(wie);
     if (a === 'syncStatus') return { ok: true, sync: syncStatus_() };
     if (a === 'navragenDoc') return { ok: true, url: navragenDoc_() };
@@ -206,6 +208,28 @@ function scanAanpassen_(req, wie) {
   return { ok: true, melding: wo ? 'Opgeslagen, gekoppeld aan ' + wo.nr : 'Opgeslagen, maar het W-nummer is niet gevonden', scan: scanAlsObject_(w) };
 }
 
+/* ---------- verwijderen door kantoor (zacht: status 'verwijderd', niets wordt echt gewist) ----------
+ * Een verwijderde scan gaat niet naar Bouwmakers en krijgt geen offerte. De pdf blijft in Drive
+ * en de rij in de Sheet, zodat terugzetten altijd kan.
+ */
+function scanVerwijder_(req, wie, weg) {
+  var sh = scanTab_(), gev = scanRij_(sh, req.id);
+  if (!gev) return { ok: false, fout: 'Scan niet gevonden' };
+  var w = gev.waarden, nu = Utilities.formatDate(new Date(), scanTz_(), 'dd-MM HH:mm');
+  if (weg) {
+    if (w[SC.status] !== 'nieuw') return { ok: false, fout: 'Deze scan staat al in Bouwmakers; verwijderen kan hier niet meer.' };
+    w[SC.status] = 'verwijderd';
+    w[SC.opm] = [w[SC.opm], 'verwijderd door ' + wie + ' ' + nu].filter(String).join('; ').slice(0, 2000);
+  } else {
+    if (w[SC.status] !== 'verwijderd') return { ok: false, fout: 'Deze scan is niet verwijderd.' };
+    w[SC.status] = 'nieuw';
+    w[SC.opm] = [w[SC.opm], 'teruggezet door ' + wie + ' ' + nu].filter(String).join('; ').slice(0, 2000);
+  }
+  sh.getRange(gev.rij, 1, 1, w.length).setValues([w]);
+  navragenDocStil_();
+  return { ok: true, melding: weg ? 'Scan verwijderd, gaat niet naar Bouwmakers' : 'Scan teruggezet', scan: scanAlsObject_(w) };
+}
+
 /* ---------- sync naar Bouwmakers (alleen met de sync-sleutel) ----------
  * Het sync-script in een ingelogd Bouwmakers-tabblad (pc Erik-Jan) vraagt:
  *   nieuweScans    -> scans met status 'nieuw' en een werkorder, met pdf (base64) en uitgelezen gegevens
@@ -290,7 +314,7 @@ function syncStatus_() {
 function navragenDocStil_() { try { navragenDoc_(); } catch (e) { console.warn('Navragen-doc: ' + (e && e.message || e)); } }
 function navragenDoc_() {
   var sh = scanTab_(), n = sh.getLastRow();
-  var rijen = n < 2 ? [] : sh.getRange(2, 1, n - 1, SCAN_KOP.length).getValues().filter(function (r) { return r[SC.id]; }).reverse().slice(0, 80);
+  var rijen = n < 2 ? [] : sh.getRange(2, 1, n - 1, SCAN_KOP.length).getValues().filter(function (r) { return r[SC.id] && r[SC.status] !== 'verwijderd'; }).reverse().slice(0, 80);
   var blokken = rijen.map(function (r) {
     var s = scanAlsObject_(r), u = s.uitgelezen || {};
     var vragen = (u.navragen || []), aann = (u.aannames || []);

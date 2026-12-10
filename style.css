@@ -259,3 +259,5 @@ textarea { resize: vertical; }
 .scsnijlook { color: #fff; font-size: 15px; display: flex; align-items: center; gap: 6px; justify-content: center; margin: 0; }
 .scsnijlook input { width: auto; margin: 0; }
 body.scgeenscroll { overflow: hidden; }
+.scverwijder { color: var(--rood); display: block; margin-top: 10px; }
+.scverwijderd { opacity: .55; }
