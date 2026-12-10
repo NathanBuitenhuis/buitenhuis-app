@@ -113,6 +113,7 @@
   <!-- Opname (voor een offerte) -->
   <main id="schermOpname" class="scherm" hidden>
     <h1>Nieuwe opname</h1>
+    <button id="knopScanOpen" class="tweede scanopen" hidden>📄 Papieren opnames scannen</button>
     <p class="uitleg">Voor een klus waar kantoor een offerte van maakt. Vertel gewoon wat je ziet, de app zet het netjes op een rij.</p>
 
     <section class="blok">
@@ -398,6 +399,35 @@
     </div>
   </main>
 
+  <!-- Papieren opnames scannen (alleen kantoor, tussenoplossing; los van de digitale opname) -->
+  <main id="schermScan" class="scherm" hidden>
+    <h1>Opnames scannen</h1>
+    <p class="uitleg">Scan de ingeleverde papieren opnames. Per opname één kaartje, met zoveel pagina's als nodig. Het W-nummer leest de app zelf van het papier.</p>
+    <div id="scStapel"></div>
+    <button id="scNieuw" class="tweede">+ Volgende opname</button>
+    <button id="scVerstuur" class="hoofdknop groen">Alles versturen</button>
+    <p id="scVoortgang" class="tip" hidden></p>
+
+    <h2>Gescande opnames</h2>
+    <div id="scLijst"><div class="leeg">Lijst wordt geladen…</div></div>
+    <button id="scVernieuw" class="tekstknop midden">Opnieuw laden</button>
+    <input id="scCamera" type="file" accept="image/*" capture="environment" hidden>
+    <input id="scBestand" type="file" accept="image/*,application/pdf" multiple hidden>
+  </main>
+
+  <!-- Bijsnijden van een scan -->
+  <div id="scSnij" class="scsnij" hidden>
+    <div class="scsnijkop">Sleep de 4 hoeken naar de hoeken van het papier</div>
+    <div id="scSnijVak" class="scsnijvak"><canvas id="scSnijDoek"></canvas></div>
+    <div class="scsnijknoppen">
+      <button id="scSnijDraai" class="tweede">↻ Draaien</button>
+      <button id="scSnijHeel" class="tweede">Hele foto</button>
+      <label class="scsnijlook"><input id="scSnijLook" type="checkbox" checked> Scan-look</label>
+      <button id="scSnijTerug" class="tweede">Annuleren</button>
+      <button id="scSnijOk" class="hoofdknop">✓ Gebruiken</button>
+    </div>
+  </div>
+
   <!-- Artikel kiezen (venster) -->
   <div id="venster" class="venster" hidden>
     <div class="vensterbinnen">
@@ -410,6 +440,7 @@
   <div id="meerMenu" class="meermenu" hidden>
     <button data-tab="Keuring"><span>✅</span>Keuring</button>
     <button data-tab="Bus"><span>🚐</span>Mijn bus</button>
+    <button data-tab="Scan" id="tabScan" hidden><span>📄</span>Opnames scannen</button>
     <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
     <button data-tab="Beheer" id="tabBeheer" hidden><span>🔐</span>Beheer</button>
   </div>
@@ -427,6 +458,7 @@
   <script src="config.js"></script>
   <script src="demo.js"></script>
   <script src="beheer.js"></script>
+  <script src="scan.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

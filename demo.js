@@ -37,6 +37,7 @@
   const opnames = [];
   const keuringen = [];
   const formulieren = [];
+  const scans = [];
   let gasNr = 5346;
   const iso = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
   const PLAN = [
@@ -166,6 +167,25 @@
         klant: v.klant || v.naam || '', locatie: [v.locatie, v.kavel].filter(Boolean).join(' '), nummer: nummer, titel: req.soort === 'ketel' ? v.soort : v.titel || '', fotos: (req.fotos || []).length, pdf: '' });
       window.LAATSTE_FORMULIER = req;
       return { ok: true, melding: req.soort === 'gasdicht' ? 'Gasdichtheidsverklaring nr. ' + nummer + ' is opgeslagen' : req.soort === 'ketel' ? 'Opleverrapportage is opgeslagen' : "Foto's zijn opgeslagen", formulieren: formulieren.filter((f) => kantoorFm || f.wie === m.naam).slice().reverse() };
+    }
+    if (req.actie === 'scans') return m.rol === 'monteur' ? { ok: false, fout: 'Scannen is alleen voor kantoor.' } : { ok: true, scans: scans.slice().reverse() };
+    if (req.actie === 'scan') {
+      if (m.rol === 'monteur') return { ok: false, fout: 'Scannen is alleen voor kantoor.' };
+      if (req.deel < req.delen) return { ok: true, ontvangen: req.deel };
+      await wacht(900);
+      const w = WO.find((x) => x.id === req.werkorder) || WO[scans.length % WO.length];
+      const s = { id: req.scanId, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam,
+        werkorderId: w.id, werkorderNr: w.nr, klant: w.klant, notitie: req.notitie || '', paginas: req.aantal || 1, pdf: '', status: 'nieuw', offerte: '', opmerking: '',
+        uitgelezen: { werkorderNr: w.nr, klant: w.klant, adres: w.adres, omschrijving: 'Boiler vervangen door 80 liter, twee kogelkranen erbij.', materiaal: [{ oms: 'Boiler 80 liter', aantal: 1, eenheid: 'st' }, { oms: 'Kogelkraan 1/2"', aantal: 2, eenheid: 'st' }], uren: 4, personen: 2, km: null, navragen: ['Merk boiler onleesbaar'] } };
+      scans.push(s);
+      return { ok: true, melding: 'Scan ontvangen', scan: s };
+    }
+    if (req.actie === 'scanAanpassen') {
+      const s = scans.find((x) => x.id === req.id);
+      if (!s) return { ok: false, fout: 'Scan niet gevonden' };
+      const w = WO.find((x) => x.nr.replace(/\D/g, '').replace(/^0+/, '') === String(req.werkorderNr || '').replace(/\D/g, '').replace(/^0+/, ''));
+      Object.assign(s, { uitgelezen: Object.assign({}, s.uitgelezen, req.uitgelezen, { werkorderNr: req.werkorderNr }), werkorderId: w ? w.id : '', werkorderNr: w ? w.nr : req.werkorderNr, klant: w ? w.klant : '', opmerking: w ? '' : 'W-nummer niet gevonden, graag kiezen' });
+      return { ok: true, melding: w ? 'Opgeslagen, gekoppeld aan ' + w.nr : 'Opgeslagen, maar het W-nummer is niet gevonden', scan: s };
     }
     if (req.actie === 'klanten') {
       const q = String(req.q || '').toLowerCase();
