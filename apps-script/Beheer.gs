@@ -2,11 +2,8 @@
  *
  * Zet dit als NIEUW scriptbestand "Beheer" naast Code.gs in het Apps Script-project.
  *
- * In Code.gs, in function doPost(e), DIRECT nadat het verzoek is ingelezen
- * (de regel met JSON.parse(e.postData.contents)) en VOOR de controle van de
- * inlogsleutel, deze regel toevoegen (gebruik de naam van de variabele die daar
- * staat, meestal req):
- *   if (String(req.actie || '').indexOf('beheer') === 0) return beheerDoPost_(req);
+ * In Code.gs, in function verwerk_(req), als EERSTE regel (boven "if (req.sync)"):
+ *   if (String(req.actie || '').indexOf('beheer') === 0) return beheerActie_(req);
  * Daarna: Implementeren > Implementaties beheren > potlood > Nieuwe versie (zelfde /exec-URL).
  *
  * Optioneel (Projectinstellingen > Scripteigenschappen):
@@ -139,6 +136,8 @@ function beheerWaarde_(tekst, oud) {
     var t = tekst.match(/^(\d{1,2})[:.](\d{2})$/);
     if (t) return new Date(1899, 11, 30, Number(t[1]), Number(t[2]));
   }
+  // Code.gs bewaart datum/tijd/pincode als tekst: zo laten, anders maakt Sheets er een datum of getal van
+  if (typeof oud === 'string' && /^[\d\s:\/.,-]+$/.test(tekst)) return "'" + tekst;
   if (typeof oud === 'number' && tekst !== '' && !isNaN(Number(tekst.replace(',', '.'))) && !/^0\d/.test(tekst)) return Number(tekst.replace(',', '.'));
   // tekst die met = begint niet als formule laten uitvoeren
   return /^[=+@-]/.test(tekst) && !/^-?\d/.test(tekst) ? "'" + tekst : tekst;
