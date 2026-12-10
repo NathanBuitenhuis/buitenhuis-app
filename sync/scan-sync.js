@@ -56,6 +56,96 @@
     if (!r.ok || /login|inloggen/i.test(r.url)) throw new Error('notitie opslaan mislukt (' + r.status + ')');
   }
 
+  /* ---------- zoeken in Bouwmakers (scans zonder werkorder) ----------
+   * Bouwmakers laadt de hele lijst in de pagina (ag-grid). We openen de lijst in een verborgen iframe en lopen
+   * de rijen langs. NOOIT filters zetten: Bouwmakers onthoudt filters per gebruiker.
+   */
+  const lijsten = {};
+  function lijst(pad) {
+    if (lijsten[pad]) return lijsten[pad];
+    lijsten[pad] = new Promise((klaar, fout) => {
+      const f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;left:-9999px;top:0;width:1200px;height:800px;opacity:0';
+      f.src = BM + pad;
+      document.body.appendChild(f);
+      let n = 0;
+      const t = setInterval(() => {
+        n++;
+        try {
+          const g = f.contentWindow.gridObj;
+          if (g && g.api && g.api.getDisplayedRowCount() > 0) {
+            clearInterval(t);
+            const rijen = []; g.api.forEachNode((x) => { if (x.data) rijen.push(x.data); });
+            klaar(rijen); setTimeout(() => f.remove(), 1000);
+          }
+        } catch (e) { /* nog niet klaar */ }
+        if (n > 60) { clearInterval(t); f.remove(); delete lijsten[pad]; fout(new Error('lijst ' + pad + ' laadde niet')); }
+      }, 1000);
+    });
+    setTimeout(() => { delete lijsten[pad]; }, 10 * 60 * 1000);
+    return lijsten[pad];
+  }
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  async function zoekWerkorder(nr) {
+    const d = String(nr || '').replace(/\D/g, '').replace(/^0+/, '');
+    if (!d) return null;
+    const rijen = await lijst('/workorders/index');
+    const hit = rijen.filter((r) => String(r.document_number || '').replace(/\D/g, '').replace(/^0+/, '') === d && /^W/i.test(r.document_number || ''));
+    return hit.length === 1 ? hit[0] : null;
+  }
+  async function zoekRelatie(naam) {
+    const n = norm(naam);
+    if (n.length < 3) return null;
+    const rijen = await lijst('/relations');
+    const hit = rijen.filter((r) => norm(r.name) === n);
+    return hit.length === 1 ? hit[0] : null;
+  }
+  async function uploadBijRelatie(scan, relId) {
+    const bytes = Uint8Array.from(atob(scan.pdfData), (c) => c.charCodeAt(0));
+    const fd = new FormData();
+    fd.append('files', new File([bytes], scan.pdfNaam || (scan.id + '.pdf'), { type: 'application/pdf' }));
+    const velden = { field_code: 'files', parent_field_code: '', grid_type: 'relations_index', type: 'relation', id: relId,
+      parent_grid_type: '', parent_id: '', send_by_email: '0', json: 'true', is_disabled: 'false' };
+    Object.keys(velden).forEach((k) => fd.append(k, velden[k]));
+    const r = await fetch(BM + '/grid/upload_document_file', { method: 'POST', body: fd, credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    if (!r.ok || /login|inloggen/i.test(r.url)) throw new Error('pdf bij klant uploaden mislukt (' + r.status + ')');
+    const body = new URLSearchParams({ type: 'relation', type_id: relId, message_html: notitieHtml(scan), note_type: '1', note_status: '2' });
+    const r2 = await fetch(BM + '/notes/save_note', { method: 'POST', body: body, credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    if (!r2.ok) throw new Error('notitie bij klant mislukt (' + r2.status + ')');
+  }
+  async function runZonderWo(verslag) {
+    const gehad = [];
+    for (let ronde = 0; ronde < 4; ronde++) {
+      const { scans } = await server({ actie: 'nieuweScans', zonderWo: true, max: 5, overslaan: gehad });
+      if (!scans.length) break;
+      for (const s of scans) {
+        gehad.push(s.id);
+        const u = s.uitgelezen || {}, nr = u.werkorderNr || s.werkorderNr;
+        try {
+          const wo = await zoekWerkorder(nr);
+          if (wo) {
+            s.werkorderId = wo.id;
+            await uploadPdf(s); await notitie(s);
+            await server({ actie: 'scanGemarkeerd', id: s.id, werkorderId: wo.id, werkorder: wo.document_number, status: 'in Bouwmakers', bouwmakers: 'pdf + notitie ' + new Date().toLocaleString('nl-NL') + ' (werkorder zelf gevonden in Bouwmakers)' });
+            verslag.verwerkt.push(wo.document_number + ' (gevonden in Bouwmakers)');
+            continue;
+          }
+          const rel = await zoekRelatie(u.klant || s.klant);
+          if (rel) {
+            await uploadBijRelatie(s, rel.id);
+            await server({ actie: 'scanGemarkeerd', id: s.id, bouwmakers: 'bij klant ' + rel.relation_number + ' ' + rel.name + ' (zonder werkorder) ' + new Date().toLocaleString('nl-NL') });
+            verslag.verwerkt.push((u.klant || s.klant) + ' (bij klant, zonder werkorder)');
+            continue;
+          }
+          await server({ actie: 'scanGemarkeerd', id: s.id, bouwmakers: 'niet gevonden in Bouwmakers ' + new Date().toLocaleString('nl-NL'), opmerking: 'Geen werkorder of eenduidige klant in Bouwmakers gevonden; W-nummer invullen in de app' });
+          verslag.fouten.push((nr || u.klant || s.id) + ': niet gevonden in Bouwmakers');
+        } catch (e) {
+          verslag.fouten.push((nr || s.id) + ': ' + e.message);
+        }
+      }
+    }
+  }
+
   async function run(o) {
     if (o) opties = o;
     if (!opties || !opties.endpoint || !opties.syncSleutel) throw new Error('endpoint en syncSleutel nodig');
@@ -72,7 +162,8 @@
         try { await server({ actie: 'scanGemarkeerd', id: s.id, opmerking: 'Sync fout: ' + e.message }); } catch (e2) { /* niets */ }
       }
     }
-    if (scans.length === 5) { const meer = await run(); verslag.verwerkt.push(...meer.verwerkt); verslag.fouten.push(...meer.fouten); }
+    if (scans.length === 5) { const meer = await run(); verslag.verwerkt.push(...meer.verwerkt); verslag.fouten.push(...meer.fouten); return verslag; }
+    if (opties.zonderWo !== false) { try { await runZonderWo(verslag); } catch (e) { verslag.fouten.push('zonder werkorder: ' + e.message); } }
     return verslag;
   }
 

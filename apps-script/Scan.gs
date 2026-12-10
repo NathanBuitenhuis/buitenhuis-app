@@ -200,6 +200,7 @@ function scanAanpassen_(req, wie) {
   var opm = String(w[SC.opm] || '').split('; ').filter(function (x) { return x && !/W-nummer|graag kiezen/.test(x); });
   var wo = req.werkorder ? scanZoekWo_({ id: req.werkorder }) : (uit.werkorderNr ? scanZoekWo_({ nr: uit.werkorderNr }) : null);
   if (wo) { w[SC.woId] = wo.id; w[SC.wo] = wo.nr; w[SC.klant] = wo.klant; }
+  if (/^niet gevonden/.test(String(w[SC.bm] || ''))) w[SC.bm] = '';
   else { w[SC.woId] = ''; w[SC.wo] = uit.werkorderNr; opm.push(uit.werkorderNr ? 'W-nummer ' + uit.werkorderNr + ' niet gevonden, graag kiezen' : 'Geen W-nummer, graag kiezen'); }
   w[SC.uit] = JSON.stringify(uit).slice(0, 45000);
   w[SC.opm] = opm.concat(['aangepast door ' + wie]).filter(function (x, i, a) { return a.indexOf(x) === i; }).join('; ');
@@ -248,18 +249,25 @@ function scanSyncActie_(req) {
       if (nu) { p.deleteProperty('SYNC_NU'); p.setProperty('SYNC_GESTART', String(Date.now())); }
       return { ok: true, nu: !!nu, door: nu ? nu.split('|')[1] || '' : '' };
     }
-    if (req.actie === 'nieuweScans') return { ok: true, scans: scanNieuwVoorSync_(Number(req.max) || 5) };
+    if (req.actie === 'nieuweScans') return { ok: true, scans: scanNieuwVoorSync_(Number(req.max) || 5, !!req.zonderWo, req.overslaan || []) };
     return scanMarkeer_(req);
   } catch (e) {
     console.error('Scan-sync fout: ' + (e && e.stack || e));
     return { ok: false, fout: String(e && e.message || e) };
   }
 }
-function scanNieuwVoorSync_(max) {
+/* zonderWo: scans zonder werkorder (ouder dan 10 min, zodat kantoor eerst kon koppelen) die nog niet
+ * als 'niet gevonden' gemarkeerd zijn. Het sync-script zoekt dan zelf de werkorder of klant in Bouwmakers. */
+function scanNieuwVoorSync_(max, zonderWo, overslaan) {
   var sh = scanTab_(), n = sh.getLastRow();
   if (n < 2) return [];
+  var grens = Date.now() - 10 * 60 * 1000;
   return sh.getRange(2, 1, n - 1, SCAN_KOP.length).getValues()
-    .filter(function (r) { return r[SC.id] && r[SC.status] === 'nieuw' && r[SC.woId] && r[SC.pdf]; })
+    .filter(function (r) {
+      if (!r[SC.id] || r[SC.status] !== 'nieuw' || !r[SC.pdf] || overslaan.indexOf(r[SC.id]) >= 0) return false;
+      if (!zonderWo) return !!r[SC.woId];
+      return !r[SC.woId] && !/^niet gevonden/.test(String(r[SC.bm] || '')) && r[SC.tijd] instanceof Date && r[SC.tijd].getTime() < grens;
+    })
     .slice(0, Math.min(max, 5)).map(function (r) {
       var f = DriveApp.getFileById(r[SC.pdf]), o = scanAlsObject_(r);
       o.pdfNaam = f.getName();
@@ -272,6 +280,7 @@ function scanMarkeer_(req) {
   var sh = scanTab_(), gev = scanRij_(sh, req.id);
   if (!gev) return { ok: false, fout: 'Scan niet gevonden' };
   var w = gev.waarden;
+  if (req.werkorderId) { w[SC.woId] = String(req.werkorderId); w[SC.wo] = String(req.werkorder || w[SC.wo] || ''); if (req.klant) w[SC.klant] = String(req.klant); }
   if (req.status) w[SC.status] = String(req.status);
   if (req.bouwmakers != null) w[SC.bm] = String(req.bouwmakers);
   if (req.offerte != null) w[SC.offerte] = String(req.offerte);
