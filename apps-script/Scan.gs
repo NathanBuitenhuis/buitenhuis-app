@@ -34,7 +34,7 @@ var SC = { id: 0, tijd: 1, wie: 2, woId: 3, wo: 4, klant: 5, notitie: 6, pag: 7,
 function scanActie_(req, wie) {
   if (!req) return null;
   var a = req.actie;
-  if (['scan', 'scans', 'scanAanpassen', 'syncNu', 'syncStatus'].indexOf(a) < 0 && !(a === 'pdf' && req.soort === 'scan')) return null;
+  if (['scan', 'scans', 'scanAanpassen', 'syncNu', 'syncStatus', 'navragenDoc'].indexOf(a) < 0 && !(a === 'pdf' && req.soort === 'scan')) return null;
   if (wie && typeof wie === 'object') wie = wie.naam || wie.name || '';
   wie = String(wie || '');
   if (!scanIsKantoor_(wie)) return { ok: false, fout: 'Scannen is alleen voor kantoor.' };
@@ -44,6 +44,7 @@ function scanActie_(req, wie) {
     if (a === 'scanAanpassen') return scanAanpassen_(req, wie);
     if (a === 'syncNu') return syncNuVragen_(wie);
     if (a === 'syncStatus') return { ok: true, sync: syncStatus_() };
+    if (a === 'navragenDoc') return { ok: true, url: navragenDoc_() };
     return scanPdf_(req);
   } catch (e) {
     console.error('Scan fout: ' + (e && e.stack || e));
@@ -120,6 +121,7 @@ function scanAfronden_(id, map, req, wie) {
   var rij = [id, new Date(), wie, wo ? wo.id : '', wo ? wo.nr : (uit.werkorderNr || ''), klant, String(req.notitie || '').slice(0, 500),
     Number(req.aantal) || bestanden.length, JSON.stringify(uit).slice(0, 45000), pdf.getId(), 'nieuw', '', '', opm.join('; '), map.getId()];
   sh.appendRow(rij);
+  navragenDocStil_();
   return { ok: true, melding: 'Scan ontvangen', scan: scanAlsObject_(rij) };
 }
 
@@ -200,6 +202,7 @@ function scanAanpassen_(req, wie) {
   w[SC.uit] = JSON.stringify(uit).slice(0, 45000);
   w[SC.opm] = opm.concat(['aangepast door ' + wie]).filter(function (x, i, a) { return a.indexOf(x) === i; }).join('; ');
   sh.getRange(gev.rij, 1, 1, w.length).setValues([w]);
+  navragenDocStil_();
   return { ok: true, melding: wo ? 'Opgeslagen, gekoppeld aan ' + wo.nr : 'Opgeslagen, maar het W-nummer is niet gevonden', scan: scanAlsObject_(w) };
 }
 
@@ -249,7 +252,13 @@ function scanMarkeer_(req) {
   if (req.bouwmakers != null) w[SC.bm] = String(req.bouwmakers);
   if (req.offerte != null) w[SC.offerte] = String(req.offerte);
   if (req.opmerking) w[SC.opm] = [w[SC.opm], String(req.opmerking)].filter(String).join('; ').slice(0, 2000);
+  if (req.aannames && req.aannames.length) {
+    var u = {}; try { u = JSON.parse(w[SC.uit] || '{}'); } catch (e) { u = {}; }
+    u.aannames = (u.aannames || []).concat(req.aannames.map(String)).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+    w[SC.uit] = JSON.stringify(u).slice(0, 45000);
+  }
   sh.getRange(gev.rij, 1, 1, w.length).setValues([w]);
+  navragenDocStil_();
   PropertiesService.getScriptProperties().setProperty('SYNC_LAATSTE', String(Date.now()));
   return { ok: true };
 }
@@ -271,6 +280,54 @@ function syncStatus_() {
     gevraagd: nu ? Utilities.formatDate(new Date(Number(nu.split('|')[0])), scanTz_(), 'HH:mm') : ''
   };
 }
+
+/* ---------- Google Doc "Navragen offertes" ----------
+ * Eén document met per scan wat nagevraagd moet worden: wat de AI niet kon lezen (navragen)
+ * en wat Claude bij de offerte zelf heeft aangenomen (aannames, via scanGemarkeerd met aannames: [...]).
+ * Wordt na elke scan / aanpassing / sync opnieuw opgebouwd. Gaat via de Drive-API met de
+ * bestaande Drive-toegang (geen extra toestemming nodig). Doc-id in scripteigenschap SCAN_NAVRAAG_DOC.
+ */
+function navragenDocStil_() { try { navragenDoc_(); } catch (e) { console.warn('Navragen-doc: ' + (e && e.message || e)); } }
+function navragenDoc_() {
+  var sh = scanTab_(), n = sh.getLastRow();
+  var rijen = n < 2 ? [] : sh.getRange(2, 1, n - 1, SCAN_KOP.length).getValues().filter(function (r) { return r[SC.id]; }).reverse().slice(0, 80);
+  var blokken = rijen.map(function (r) {
+    var s = scanAlsObject_(r), u = s.uitgelezen || {};
+    var vragen = (u.navragen || []), aann = (u.aannames || []);
+    if (!vragen.length && !aann.length) return '';
+    var kop = [s.werkorderNr || 'zonder werkorder', s.klant || u.klant || '', u.adres || ''].filter(String).join(' - ');
+    return '<h2>' + scanE_(kop) + '</h2>' +
+      '<p><i>Gescand ' + scanE_(s.tijd) + ' door ' + scanE_(s.wie) + ' · status: ' + scanE_(s.status) + (s.offerte ? ' · offerte ' + scanE_(s.offerte) : '') + (s.notitie ? ' · notitie: ' + scanE_(s.notitie) : '') + '</i></p>' +
+      (vragen.length ? '<p><b>Navragen (niet leesbaar of onduidelijk op de opname)</b></p><ul>' + vragen.map(function (v) { return '<li>' + scanE_(v) + '</li>'; }).join('') + '</ul>' : '') +
+      (aann.length ? '<p><b>Aangenomen in de concept-offerte (controleren)</b></p><ul>' + aann.map(function (v) { return '<li>' + scanE_(v) + '</li>'; }).join('') + '</ul>' : '');
+  }).filter(String);
+  var html = '<html><head><meta charset="utf-8"></head><body><h1>Navragen offertes (gescande opnames)</h1>' +
+    '<p>Wordt automatisch bijgehouden door de Buitenhuis-app. Nieuwste bovenaan. Laatst bijgewerkt: ' + Utilities.formatDate(new Date(), scanTz_(), 'dd-MM-yyyy HH:mm') + '.</p>' +
+    (blokken.join('') || '<p>Nog niets na te vragen.</p>') + '</body></html>';
+  var p = PropertiesService.getScriptProperties(), id = p.getProperty('SCAN_NAVRAAG_DOC');
+  var token = ScriptApp.getOAuthToken();
+  if (id) {
+    try { DriveApp.getFileById(id).getName(); } catch (e) { id = ''; }
+  }
+  if (id) {
+    var r1 = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files/' + id + '?uploadType=media', {
+      method: 'patch', contentType: 'text/html; charset=utf-8', payload: Utilities.newBlob(html, 'text/html').getBytes(),
+      headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+    if (r1.getResponseCode() >= 300) throw new Error('Drive ' + r1.getResponseCode() + ': ' + r1.getContentText().slice(0, 200));
+  } else {
+    var grens = 'bhgrens' + Date.now();
+    var meta = JSON.stringify({ name: 'Navragen offertes (gescande opnames)', mimeType: 'application/vnd.google-apps.document', parents: [scanMap_().getId()] });
+    var body = '--' + grens + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + grens + '\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n' + html + '\r\n--' + grens + '--';
+    var r2 = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+      method: 'post', contentType: 'multipart/related; boundary=' + grens, payload: Utilities.newBlob(body).getBytes(),
+      headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+    if (r2.getResponseCode() >= 300) throw new Error('Drive ' + r2.getResponseCode() + ': ' + r2.getContentText().slice(0, 200));
+    id = JSON.parse(r2.getContentText()).id;
+    p.setProperty('SCAN_NAVRAAG_DOC', id);
+  }
+  return 'https://docs.google.com/document/d/' + id + '/edit';
+}
+function scanE_(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
 /* ---------- lijst en pdf ---------- */
 function scanLijst_() {

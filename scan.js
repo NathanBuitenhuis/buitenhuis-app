@@ -505,6 +505,12 @@
     $('scVerstuur').addEventListener('click', verstuurAlles);
     $('scVernieuw').addEventListener('click', () => { laadLijst(); laadSync(); });
     $('scSyncNu').addEventListener('click', syncNu);
+    $('scNavragen').addEventListener('click', async () => {
+      const w = window.open('', '_blank');
+      const r = await BH().api(BH().metSleutel({ actie: 'navragenDoc' }));
+      if (!r || !r.ok || !r.url) { if (w) w.close(); BH().toast(serverFout(r)); return; }
+      if (w) w.location.href = r.url; else location.href = r.url;
+    });
     $('scLijst').addEventListener('click', klikLijst);
     $('scCamera').addEventListener('change', (e) => bestandenGekozen(e.target.files, true));
     $('scBestand').addEventListener('change', (e) => bestandenGekozen(e.target.files, false));
