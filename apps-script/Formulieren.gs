@@ -37,11 +37,11 @@ function formulierActie_(req, wie, kantoor) {
     wie = wie.naam || wie.name || '';
   }
   wie = String(wie || '');
-  // Kantoor = iedereen die geen monteur is (rol uit medewerkers_() in Code.gs).
+  // Kantoor = rol 'kantoor' of 'beheer' (zelfde als data_() in Code.gs).
   if (kantoor === undefined && wie && typeof medewerkers_ === 'function') {
     try {
       var mw = (medewerkers_() || []).filter(function (x) { return String(x.naam || '').toLowerCase() === wie.toLowerCase(); })[0];
-      kantoor = !!(mw && mw.rol && String(mw.rol).toLowerCase() !== 'monteur');
+      kantoor = !!(mw && (mw.rol === 'kantoor' || mw.rol === 'beheer'));
     } catch (e) { kantoor = false; }
   }
   var extra = String(PropertiesService.getScriptProperties().getProperty('FORM_KANTOOR') || '').toLowerCase().split(',').map(function (x) { return x.trim(); });
