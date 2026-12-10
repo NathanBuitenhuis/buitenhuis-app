@@ -361,6 +361,43 @@
     </div>
   </main>
 
+  <!-- Beheer (alleen beheerders; server controleert) -->
+  <main id="schermBeheer" class="scherm" hidden>
+    <h1>Beheer</h1>
+    <div id="bhLogin">
+      <p class="uitleg">Bevestig met je eigen pincode. Alleen beheerders komen hier in.</p>
+      <label>Pincode<input id="bhPin" inputmode="numeric" type="password" autocomplete="off" maxlength="6"></label>
+      <button id="bhKnopLogin" class="hoofdknop">Doorgaan</button>
+      <p id="bhFout" class="fout" hidden></p>
+    </div>
+    <div id="bhInhoud" hidden>
+      <div id="bhDelen" class="bhdelen">
+        <button class="keuze" data-deel="mw">🔑 Inloggegevens</button>
+        <button class="keuze" data-deel="plan">📅 Planning</button>
+      </div>
+      <div id="bhForm" class="formulier" hidden>
+        <h2 id="bhFormKop">Wijzigen</h2>
+        <div id="bhVelden"></div>
+        <button id="bhOpslaan" class="hoofdknop">Opslaan</button>
+        <button id="bhAnnuleer" class="tweede">Annuleren</button>
+        <button id="bhTerug" class="tweede" hidden>↩ Terug naar Bouwmakers</button>
+        <button id="bhWeg" class="tekstknop midden bhweg" hidden>Verwijderen</button>
+      </div>
+      <div id="bhMw">
+        <p id="bhMwTip" class="waarschuwing" hidden>De pincodes zijn <b>versleuteld</b> opgeslagen. Die kun je niet terugzien.</p>
+        <div id="bhMwLijst"></div>
+        <button id="bhMwNieuw" class="tweede">+ Nieuwe medewerker</button>
+      </div>
+      <div id="bhPlan">
+ <p class="uitleg">Wijzigingen hier blijven staan, ook na de sync uit Bouwmakers. In Bouwmakers zelf verandert er niets.</p>
+        <input id="bhPlanZoek" class="zoek" type="search" placeholder="Zoek op naam, klant of werkorder">
+        <button id="bhPlanNieuw" class="tweede">+ Nieuwe planningsregel</button>
+        <div id="bhPlanLijst"></div>
+      </div>
+      <button id="bhVernieuw" class="tekstknop midden">Opnieuw laden</button>
+    </div>
+  </main>
+
   <!-- Artikel kiezen (venster) -->
   <div id="venster" class="venster" hidden>
     <div class="vensterbinnen">
@@ -374,6 +411,7 @@
     <button data-tab="Keuring"><span>✅</span>Keuring</button>
     <button data-tab="Bus"><span>🚐</span>Mijn bus</button>
     <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
+    <button data-tab="Beheer" id="tabBeheer" hidden><span>🔐</span>Beheer</button>
   </div>
   <nav id="tabs" class="tabs" hidden>
     <button data-tab="Planning" class="actief"><span>📅</span>Planning</button>
@@ -388,6 +426,7 @@
 
   <script src="config.js"></script>
   <script src="demo.js"></script>
+  <script src="beheer.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
