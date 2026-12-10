@@ -100,6 +100,17 @@ textarea { resize: vertical; }
 .tabs button { flex: 1; border: 0; background: none; padding: 8px 0 10px; font: inherit; font-size: 12px; color: var(--zacht); display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .tabs button span { font-size: 21px; }
 .tabs button.actief { color: var(--oranje-d); font-weight: 700; }
+.meermenu { position: fixed; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom)); background: #fff; border: 1px solid var(--lijn); border-radius: 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); z-index: 7; padding: 6px; display: grid; min-width: 180px; }
+.meermenu[hidden] { display: none; }
+.meermenu button { display: flex; align-items: center; gap: 10px; border: 0; background: none; font: inherit; font-size: 16px; padding: 12px 12px; text-align: left; border-radius: 10px; color: inherit; }
+.meermenu button span { font-size: 20px; }
+.meermenu button.actief { background: #fff1de; color: var(--oranje-d); font-weight: 700; }
+.parkgroep { background: #fff; border: 1px solid var(--lijn); border-radius: 12px; overflow: hidden; margin-bottom: 8px; }
+.parkkop { padding: 10px 14px 8px; border-bottom: 1px solid var(--lijn); background: #fafbfc; }
+.parkkop .t { font-weight: 700; }
+.telling { color: var(--zacht); font-weight: 400; font-size: 14px; text-transform: none; letter-spacing: 0; }
+.parkgroep .kaart { border: 0; border-radius: 0; border-top: 1px solid var(--lijn); }
+.parkgroep .parkkop + .kaart { border-top: 0; }
 
 .venster { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 20; display: flex; align-items: flex-end; }
 .vensterbinnen { background: #fff; width: 100%; max-height: 85vh; overflow: auto; border-radius: 18px 18px 0 0; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); }
