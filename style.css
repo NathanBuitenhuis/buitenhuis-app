@@ -209,3 +209,7 @@ textarea { resize: vertical; }
 .bhpin { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; color: var(--tekst); }
 .bhweg { color: var(--rood); }
 #bhForm { margin-bottom: 14px; }
+.status.bh-aangepast { background: #fff1de; color: var(--oranje-d); }
+.status.bh-nieuw { background: #e3f3ea; color: var(--groen); }
+.status.bh-weg { background: #f4e3e1; color: var(--rood); }
+.bhweg-kaart .klein { text-decoration: line-through; }

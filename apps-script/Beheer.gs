@@ -6,6 +6,11 @@
  *   if (String(req.actie || '').indexOf('beheer') === 0) return beheerActie_(req);
  * Daarna: Implementeren > Implementaties beheren > potlood > Nieuwe versie (zelfde /exec-URL).
  *
+ * Planning: de sync uit Bouwmakers vervangt het tabblad Planning steeds helemaal. Wijzigingen uit
+ * de Beheer-tab gaan daarom naar het tabblad "Planning aanpassingen" (maakt hij zelf aan) en worden
+ * over de Bouwmakers-planning heen gelegd. Daarvoor in Code.gs bij data_ en bij de werkbon
+ * rijen_('Planning') vervangen door planningRijen_()  (NIET bij vervang_('Planning', ...) van de sync).
+ *
  * Optioneel (Projectinstellingen > Scripteigenschappen):
  *   BEHEERDERS               = Nathan Buitenhuis,Erik-Jan   (wie in de Beheer-tab mag; standaard deze twee)
  *   BEHEER_BLAD_MEDEWERKERS  = naam van het tabblad met inlognamen/pincodes (anders zoekt hij zelf)
@@ -38,10 +43,15 @@ function beheerActie_(req) {
   var wie = beheerWie_(req.beheerSleutel);
   if (!wie) return { ok: false, beheerOpnieuw: true, fout: 'Log opnieuw in bij Beheer.' };
   if (a === 'beheerMedewerkers') return beheerLeesBlad_(beheerMwBlad_(), 'mw');
-  if (a === 'beheerPlanning') return beheerLeesBlad_(beheerPlanBlad_(), 'plan');
+  if (a === 'beheerPlanning') return planLees_();
+  if (req.soort === 'plan') {
+    if (a === 'beheerOpslaan') return planOpslaan_(req, wie);
+    if (a === 'beheerToevoegen') return planNieuw_(req, wie);
+    if (a === 'beheerVerwijder') return planWeg_(req, wie);
+    if (a === 'beheerTerugzetten') return planTerug_(req, wie);
+  }
   if (a === 'beheerOpslaan') return beheerOpslaan_(req, wie);
   if (a === 'beheerToevoegen') return beheerToevoegen_(req, wie);
-  if (a === 'beheerVerwijder') return beheerVerwijder_(req, wie);
   return { ok: false, fout: 'Onbekende beheer-actie' };
 }
 
@@ -223,5 +233,143 @@ function beheerVerwijder_(req, wie) {
     blad.deleteRow(rij);
     console.log('Beheer: ' + wie + ' verwijderde planningsregel ' + rij + ': ' + JSON.stringify(req.was));
     return { ok: true, melding: 'Verwijderd' };
+  } finally { slot.releaseLock(); }
+}
+
+/* ---------- planning met aanpassingen ----------
+ * Tabblad "Planning aanpassingen": per regel een Sleutel (welke Bouwmakers-regel), Soort
+ * (wijzig / weg / nieuw), de planningvelden, wie en wanneer. De sync raakt dit tabblad niet aan.
+ */
+var PLAN_AANP = 'Planning aanpassingen';
+var PLAN_VELDEN = ['Datum', 'Start', 'Eind', 'Medewerker ID', 'Medewerker', 'Werkorder ID', 'Werkorder', 'Klant', 'Adres', 'Omschrijving'];
+var PLAN_AANP_KOP = ['Sleutel', 'Soort'].concat(PLAN_VELDEN, ['Door', 'Tijd']);
+
+function planAanpBlad_() {
+  var boek = beheerBoek_(), b = boek.getSheetByName(PLAN_AANP);
+  if (!b) {
+    b = boek.insertSheet(PLAN_AANP);
+    b.getRange(1, 1, 1, PLAN_AANP_KOP.length).setValues([PLAN_AANP_KOP]).setFontWeight('bold');
+    b.setFrozenRows(1);
+    b.getRange('A:L').setNumberFormat('@');
+  }
+  return b;
+}
+function planSleutel_(p) {
+  return [beheerTekst_(p.Datum), beheerTekst_(p.Start), String(p['Medewerker ID'] == null ? '' : p['Medewerker ID']), String(p['Werkorder ID'] == null ? '' : p['Werkorder ID'])].join('|');
+}
+function planObjecten_(blad) {
+  var w = blad.getDataRange().getValues(), kop = (w.shift() || []).map(String);
+  return w.map(function (r, i) {
+    var o = { _rij: i + 2 };
+    kop.forEach(function (k, j) { o[k] = r[j]; });
+    return o;
+  }).filter(function (o) { return kop.some(function (k) { return o[k] !== '' && o[k] != null; }); });
+}
+function planAanpassingen_() {
+  var lijst = planObjecten_(planAanpBlad_()), per = {};
+  lijst.forEach(function (a) { per[String(a.Sleutel)] = a; });
+  return { lijst: lijst, per: per };
+}
+
+/* Gebruik in Code.gs in plaats van rijen_('Planning'): zelfde soort objecten, met de aanpassingen erin. */
+function planningRijen_() { return planSamen_().map(function (x) { return x.o; }); }
+
+function planSamen_(metWeg) {
+  var basis = planObjecten_(beheerPlanBlad_()), aanp = planAanpassingen_(), uit = [];
+  basis.forEach(function (o) {
+    var sl = planSleutel_(o), a = aanp.per[sl];
+    if (a && String(a.Soort) === 'weg' && !metWeg) return;
+    var n = {};
+    Object.keys(o).forEach(function (k) { if (k !== '_rij') n[k] = o[k]; });
+    if (a && String(a.Soort) === 'wijzig') PLAN_VELDEN.forEach(function (k) { n[k] = a[k]; });
+    uit.push({ sleutel: sl, status: a ? (String(a.Soort) === 'weg' ? 'weg' : 'aangepast') : 'bouwmakers', o: n });
+  });
+  aanp.lijst.forEach(function (a) {
+    if (String(a.Soort) !== 'nieuw') return;
+    var n = {};
+    PLAN_VELDEN.forEach(function (k) { n[k] = a[k]; });
+    uit.push({ sleutel: String(a.Sleutel), status: 'nieuw', o: n });
+  });
+  return uit;
+}
+
+function planLees_() {
+  var grens = Utilities.formatDate(new Date(Date.now() - 14 * 86400000), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  var rijen = planSamen_(true).map(function (x) {
+    return { rij: x.sleutel, status: x.status, w: PLAN_VELDEN.map(function (k) { return beheerTekst_(x.o[k]); }) };
+  }).filter(function (r) { return !/^\d{4}-/.test(r.w[0]) || r.w[0] >= grens; });
+  rijen.sort(function (a, b) { var x = a.w[0] + a.w[1] + a.w[4], y = b.w[0] + b.w[1] + b.w[4]; return x < y ? -1 : x > y ? 1 : 0; });
+  return { ok: true, blad: 'Planning', kop: PLAN_VELDEN, datumKolom: 0, rijen: rijen.slice(0, 400), aanpassingen: true };
+}
+
+function planHuidig_(sleutel) {
+  return planSamen_(true).filter(function (x) { return x.sleutel === String(sleutel); })[0] || null;
+}
+function planTekstRij_(waarden, oud) {
+  return PLAN_VELDEN.map(function (k, j) {
+    var v = waarden[j] !== undefined ? waarden[j] : (oud ? beheerTekst_(oud[k]) : '');
+    return "'" + String(v == null ? '' : v).trim();
+  });
+}
+function planSchrijf_(sleutel, soort, velden, wie) {
+  var blad = planAanpBlad_(), aanp = planAanpassingen_(), a = aanp.per[String(sleutel)];
+  var rij = [String(sleutel), soort].concat(velden, [wie, Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')]);
+  if (a) blad.getRange(a._rij, 1, 1, rij.length).setValues([rij]);
+  else blad.appendRow(rij);
+}
+function planControle_(req) {
+  var x = planHuidig_(req.rij);
+  if (!x) return { fout: { ok: false, fout: 'Regel bestaat niet meer. Laad opnieuw.' } };
+  var nu = PLAN_VELDEN.map(function (k) { return beheerTekst_(x.o[k]); });
+  if (JSON.stringify(nu) !== JSON.stringify(req.was || [])) return { fout: { ok: false, fout: 'Deze regel is intussen veranderd. Laad opnieuw en probeer het nog eens.' } };
+  return { x: x };
+}
+function planDatumOk_(waarden) {
+  var d = waarden[0];
+  if (d !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(d).trim())) return 'Datum moet zo: 2026-12-31';
+  var tijd = [waarden[1], waarden[2]].filter(function (t) { return t !== undefined && String(t).trim() !== ''; });
+  if (tijd.some(function (t) { return !/^\d{2}:\d{2}$/.test(String(t).trim()); })) return 'Tijd moet zo: 08:00';
+  return '';
+}
+
+function planOpslaan_(req, wie) {
+  var f = planDatumOk_(req.waarden || {}); if (f) return { ok: false, fout: f };
+  var slot = LockService.getScriptLock(); slot.waitLock(20000);
+  try {
+    var c = planControle_(req); if (c.fout) return c.fout;
+    planSchrijf_(c.x.sleutel, c.x.status === 'nieuw' ? 'nieuw' : 'wijzig', planTekstRij_(req.waarden || {}, c.x.o), wie);
+    return { ok: true, melding: 'Opgeslagen (blijft staan na de sync)' };
+  } finally { slot.releaseLock(); }
+}
+function planNieuw_(req, wie) {
+  var w = req.waarden || {};
+  if (!w[0]) return { ok: false, fout: 'Vul in elk geval een datum in.' };
+  var f = planDatumOk_(w); if (f) return { ok: false, fout: f };
+  var slot = LockService.getScriptLock(); slot.waitLock(20000);
+  try {
+    planSchrijf_('nieuw-' + Utilities.getUuid().slice(0, 8), 'nieuw', planTekstRij_(w, null), wie);
+    return { ok: true, melding: 'Toegevoegd' };
+  } finally { slot.releaseLock(); }
+}
+function planWeg_(req, wie) {
+  var slot = LockService.getScriptLock(); slot.waitLock(20000);
+  try {
+    var c = planControle_(req); if (c.fout) return c.fout;
+    if (c.x.status === 'nieuw') {
+      planAanpBlad_().deleteRow(planAanpassingen_().per[c.x.sleutel]._rij);
+    } else {
+      planSchrijf_(c.x.sleutel, 'weg', planTekstRij_({}, c.x.o), wie);
+    }
+    return { ok: true, melding: 'Verwijderd uit de app-planning' };
+  } finally { slot.releaseLock(); }
+}
+function planTerug_(req, wie) {
+  var slot = LockService.getScriptLock(); slot.waitLock(20000);
+  try {
+    var a = planAanpassingen_().per[String(req.rij)];
+    if (!a || String(a.Soort) === 'nieuw') return { ok: false, fout: 'Niets om terug te zetten.' };
+    planAanpBlad_().deleteRow(a._rij);
+    console.log('Beheer: ' + wie + ' zette planning terug naar Bouwmakers: ' + req.rij);
+    return { ok: true, melding: 'Terug naar Bouwmakers' };
   } finally { slot.releaseLock(); }
 }
