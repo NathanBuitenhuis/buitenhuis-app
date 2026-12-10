@@ -158,13 +158,23 @@
     }
     const kantoorFm = m.rol !== 'monteur';
     if (req.actie === 'formulieren') return { ok: true, formulieren: formulieren.filter((f) => kantoorFm || f.wie === m.naam).slice().reverse() };
+    if (req.actie === 'formulierMail') {
+      const f = formulieren.find((x) => x.id === req.id);
+      if (!f) return { ok: false, fout: 'Niet gevonden' };
+      f.gemaild = 'ja'; f.email = req.email;
+      return { ok: true, melding: 'Gemaild naar ' + req.email, formulieren: formulieren.filter((x) => kantoorFm || x.wie === m.naam).slice().reverse() };
+    }
     if (req.actie === 'formulier') {
       const v = req.velden || {};
       if (['ketel', 'gasdicht', 'fotos'].indexOf(req.soort) < 0) return { ok: false, fout: 'Onbekend formulier' };
       if (req.soort === 'gasdicht' && !req.handtekening) return { ok: false, fout: 'Paraaf / handtekening ontbreekt.' };
+      if (req.mailen && !v.email) return { ok: false, fout: 'Vul het e-mailadres van de klant in om te mailen.' };
       const nummer = req.soort === 'gasdicht' ? String(++gasNr) : '';
       formulieren.push({ id: 'FM-' + formulieren.length, soort: req.soort, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam,
         klant: v.klant || v.naam || '', locatie: [v.locatie, v.kavel].filter(Boolean).join(' '), nummer: nummer, titel: req.soort === 'ketel' ? v.soort : v.titel || '', fotos: (req.fotos || []).length, pdf: '' });
+      if (req.mailen && !v.email) return { ok: false, fout: 'Vul het e-mailadres van de klant in om te mailen.' };
+      formulieren[formulieren.length - 1].email = v.email || '';
+      formulieren[formulieren.length - 1].gemaild = req.mailen ? 'ja' : '';
       window.LAATSTE_FORMULIER = req;
       return { ok: true, melding: req.soort === 'gasdicht' ? 'Gasdichtheidsverklaring nr. ' + nummer + ' is opgeslagen' : req.soort === 'ketel' ? 'Opleverrapportage is opgeslagen' : "Foto's zijn opgeslagen", formulieren: formulieren.filter((f) => kantoorFm || f.wie === m.naam).slice().reverse() };
     }

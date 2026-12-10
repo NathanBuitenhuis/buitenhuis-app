@@ -926,6 +926,7 @@
         ['toestel', 'Merk/type toestel'], ['serie', 'Serienummer/bouwjaar'], ['classificatie', 'Toestel classificatie'],
         ['gassoort', 'Gassoort', 'keus', ['aardgas', 'propaangas']],
         ['technicus', 'Technicus'], ['drukmeter', 'Meetapp. drukmeter'], ['rookgasmeter', 'Meetapp. rookgasmeter'],
+        ['email', 'E-mail klant', 'email'],
       ],
       controles: ['Identificeren met Vakpaspoort en meting omgevingslucht', 'Opstellingsruimte volgens monteurshandboek', 'RGA / LTV volgens monteurshandboek',
         'Verbindingen niet plakken, kitten, lijmen of schroeven', 'Stormbeugel of beugel aan schachtwand', 'Gasdichtheid toevoerleiding', 'Opleveringsfoto(s)'],
@@ -936,7 +937,7 @@
     },
     gasdicht: {
       opslag: 'bh_form_gas', max: 8,
-      velden: [['datum', 'Hierbij verklaart ondergetekende dat op datum', 'datum'], ['locatie', 'Locatie'], ['naam', 'Naam', 'klant'], ['adres', 'Adres'], ['postcode', 'Postcode/Plaats']],
+      velden: [['datum', 'Hierbij verklaart ondergetekende dat op datum', 'datum'], ['locatie', 'Locatie'], ['naam', 'Naam', 'klant'], ['adres', 'Adres'], ['postcode', 'Postcode/Plaats'], ['email', 'E-mail klant', 'email']],
       onder: [['keurmeester', 'Keurmeester'], ['plaats', 'Plaats'], ['datum2', 'Datum', 'datum']],
       tekst: 'de propaan-/aardgas leiding is gecontroleerd op gasdichtheid en dat de installatie tot de gasafsluiters zijn afgeperst en gasdicht zijn bevonden. Deze verklaring is een momentopname en geldend tot het moment dat er werkzaamheden aan de installatie zijn uitgevoerd.',
     },
@@ -980,7 +981,7 @@
     if (type === 'klant') {
       return '<label class="krklant">' + esc(label) + '<input id="' + p + '_' + k + '" data-fv="' + esc(k) + '" value="' + esc(w) + '" autocomplete="off" placeholder="Typ om een klant te zoeken"><div id="' + p + 'KlantKeuze" class="krsuggest" hidden></div></label>';
     }
-    return '<label>' + esc(label) + '<input id="' + p + '_' + k + '" data-fv="' + esc(k) + '" value="' + esc(w) + '"' + (type === 'datum' ? ' type="date"' : '') + '></label>';
+    return '<label>' + esc(label) + '<input id="' + p + '_' + k + '" data-fv="' + esc(k) + '" value="' + esc(w) + '"' + (type === 'datum' ? ' type="date"' : type === 'email' ? ' type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false"' : '') + '></label>';
   }
   function akkoordRij(f, groep, i, oms) {
     const w = f[groep][i];
@@ -1021,6 +1022,7 @@
     const kavel = (w.titel || '').match(/kavel\s*:?\s*([\w-]+)/i);
     const park = (w.titel || '').split(/\s+-\s+/)[0].trim();
     const pc = String(w.plaats || '').match(/^\s*(\d{4}\s?[A-Z]{2})\s*(.*)$/i);
+    if (leeg('email') && w.email) zetVeld(soort, 'email', w.email);
     if (soort === 'ketel') {
       if (leeg('klant')) zetVeld(soort, 'klant', w.klant || '');
       if (leeg('adres')) zetVeld(soort, 'adres', w.adres || '');
@@ -1039,6 +1041,7 @@
   function vulUitKlant(soort, k) {
     // k = [naam, email, telefoon, adres, postcode+plaats]
     const pc = String(k[4] || '').match(/^\s*(\d{4}\s?[A-Z]{2})\s*(.*)$/i);
+    if (k[1]) zetVeld(soort, 'email', k[1]);
     if (soort === 'ketel') {
       zetVeld(soort, 'klant', k[0]);
       if (k[3]) zetVeld(soort, 'adres', k[3]);
@@ -1101,23 +1104,34 @@
     const r = await api(metSleutel({ actie: 'formulieren' }), true);
     if (r && r.ok && r.formulieren) { fmLijst = r.formulieren; fmGeladen = true; tekenFmLijst(); }
   }
+  function tekenFmMail() {
+    const aan = !!(data && data.mail);
+    ['fk', 'fg'].forEach((p) => { $('knop' + p[0].toUpperCase() + p[1] + 'Mail').disabled = !aan; $(p + 'MailTip').hidden = aan; });
+  }
   function tekenFmLijst() {
+    tekenFmMail();
     const soort = krSoort === 'caravan' ? 'fotos' : krSoort;
     const lijst = fmLijst.filter((x) => x.soort === soort);
     $('fmDeelLijst').hidden = krSoort === 'caravan' && !lijst.length;
     $('fmDeelLijst').querySelector('h2').textContent = { fotos: "Foto's bij keuringen", ketel: 'Verstuurde rapporten', gasdicht: 'Verstuurde verklaringen' }[soort];
     $('fmLijst').innerHTML = lijst.map((x) => '<div class="boeking"><div class="info"><b>' + (x.nummer ? 'Nr. ' + esc(x.nummer) + ' · ' : '') + esc(x.klant || '-') + (x.locatie ? ' · ' + esc(x.locatie) : '') + '</b><div class="klein">' +
       esc(x.tijd) + (x.titel ? ' · ' + esc(x.titel) : '') + (data && data.kantoor ? ' · ' + esc(x.wie) : '') + (x.fotos ? ' · ' + x.fotos + ' foto' + (x.fotos > 1 ? "'s" : '') : '') + '</div></div>' +
-      '<button class="status geboekt pdfknop" data-pdf="formulier" data-id="' + esc(x.id) + '">PDF</button></div>').join('') ||
+      '<button class="status geboekt pdfknop" data-pdf="formulier" data-id="' + esc(x.id) + '">PDF</button>' +
+      (x.soort !== 'fotos' && x.email && data && data.mail ? ' <button class="status ' + (x.gemaild ? 'geboekt' : 'nieuw') + ' pdfknop" data-fmmail="' + esc(x.id) + '" data-email="' + esc(x.email) + '">' + (x.gemaild ? '✔ gemaild' : '✉ mail') + '</button>' : '') + '</div>').join('') ||
       '<div class="leeg">' + (fmGeladen ? 'Nog niets verstuurd.' : 'Lijst wordt geladen…') + '</div>';
   }
   function serverFout(r) {
     const f = (r && r.fout) || 'Versturen lukte niet';
     return /onbekend|unknown|actie/i.test(f) ? 'De server kent dit formulier nog niet. Kantoor moet Formulieren.gs nog in Apps Script zetten. Je invoer blijft bewaard.' : f;
   }
-  async function verstuurForm(soort) {
+  async function verstuurForm(soort, mailen) {
     bewaarForm(soort);
     const f = fm[soort], d = FORM[soort];
+    mailen = mailen === true;
+    if (mailen) {
+      f.v.email = String(f.v.email || '').replace(/\s+/g, '');
+      if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i.test(f.v.email)) { toast('Vul een goed e-mailadres van de klant in'); $(VOORVOEG[soort] + '_email').focus(); return; }
+    }
     let req;
     if (soort === 'ketel') {
       if (!f.v.soort) { toast('Kies de soort beurt'); window.scrollTo(0, 0); return; }
@@ -1137,7 +1151,7 @@
       req = { tekst: d.tekst };
     }
     const r = await api(metSleutel(Object.assign({
-      actie: 'formulier', soort: soort, werkorder: f.wo ? f.wo.id : '', velden: f.v, fotos: f.fotos,
+      actie: 'formulier', soort: soort, mailen: mailen, werkorder: f.wo ? f.wo.id : '', velden: f.v, fotos: f.fotos,
       handtekening: f.getekend ? $(VOORVOEG[soort] + 'Teken').toDataURL('image/png') : '',
     }, req)));
     if (!r || !r.ok) { toast(serverFout(r)); return; }
@@ -1146,7 +1160,7 @@
     laadForm(soort); fmTeken[soort]();
     tekenFmLijst();
     window.scrollTo(0, 0);
-    toast('✔ ' + (r.melding || 'Verstuurd'));
+    toast((r.waarschuwing ? '⚠ ' : '✔ ') + (r.melding || 'Verstuurd'));
   }
   // Foto's bij de stacaravan-keuring: na het versturen van de keuring als losse PDF erbij.
   async function verstuurKrFotos(kop, datum) {
@@ -1214,12 +1228,24 @@
         if (soort === 'ketel' && f.fotos.length && !f.c[6]) { f.c[6] = 'Akkoord'; bewaarForm(soort); }
         tekenFormDelen(soort);
       });
-      $('knop' + (soort === 'ketel' ? 'Fk' : 'Fg') + 'Verstuur').addEventListener('click', () => verstuurForm(soort));
+      $('knop' + (soort === 'ketel' ? 'Fk' : 'Fg') + 'Verstuur').addEventListener('click', () => verstuurForm(soort, false));
+      $('knop' + (soort === 'ketel' ? 'Fk' : 'Fg') + 'Mail').addEventListener('click', () => verstuurForm(soort, true));
       $('knop' + (soort === 'ketel' ? 'Fk' : 'Fg') + 'Nieuw').addEventListener('click', () => {
         const k = 'nieuw' + soort;
         if (Date.now() - (fmTeken[k] || 0) < 8000) { fmTeken[k] = 0; try { localStorage.removeItem(FORM[soort].opslag); } catch (e) { /* niets */ } laadForm(soort); fmTeken[soort](); window.scrollTo(0, 0); toast('Leeg formulier'); return; }
         fmTeken[k] = Date.now(); toast('Tik nog een keer om alles te wissen en opnieuw te beginnen');
       });
+    });
+    let fmMailBev = { id: '', t: 0 };
+    $('fmLijst').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-fmmail]');
+      if (!b) return;
+      if (fmMailBev.id !== b.dataset.fmmail || Date.now() - fmMailBev.t > 8000) { fmMailBev = { id: b.dataset.fmmail, t: Date.now() }; toast('Tik nog een keer om de PDF te mailen naar ' + b.dataset.email); return; }
+      fmMailBev = { id: '', t: 0 };
+      const r = await api(metSleutel({ actie: 'formulierMail', id: b.dataset.fmmail, email: b.dataset.email }));
+      if (!r || !r.ok) { toast((r && r.fout) || 'Mailen lukte niet'); return; }
+      if (r.formulieren) { fmLijst = r.formulieren; tekenFmLijst(); }
+      toast('✔ ' + r.melding);
     });
     $('knopFkSpreek').addEventListener('click', () => startLuisteren({ vak: 'fk_opmerking', tip: 'fkTip', knop: 'knopFkSpreek', scheiding: '. ', bewaar: () => bewaarForm('ketel') }));
     $('fk_opmerking').addEventListener('input', () => bewaarForm('ketel'));
