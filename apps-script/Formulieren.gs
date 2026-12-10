@@ -7,11 +7,9 @@
  *
  * PLAATSEN (eenmalig):
  * 1. Apps Script openen > + (Bestand toevoegen) > Script > naam "Formulieren" > deze hele tekst erin plakken.
- * 2. In Code.gs, direct NA de controle van de inlogsleutel en VÓÓR de andere acties
- *    (dus boven de regel met  req.actie === 'keuring' ), één regel toevoegen.
- *    Gebruik dezelfde antwoord-functie en dezelfde gebruiker als de keuring-regel ernaast, bijvoorbeeld:
- *      var fa = formulierActie_(req, GEBRUIKER); if (fa) return json_(fa);
- *    GEBRUIKER mag de naam zijn (tekst) of het gebruiker-object met .naam en .kantoor erin.
+ * 2. In Code.gs, in function verwerk_(req): direct onder de regel  if (!wie) return { ... opnieuw ... }
+ *    en vóór  switch (req.actie)  deze regel toevoegen:
+ *      var fa = formulierActie_(req, wie); if (fa) return fa;
  * 3. Opslaan > Implementeren > Implementaties beheren > potloodje > Versie: Nieuwe versie > Implementeren
  *    (de /exec-URL blijft hetzelfde). Bij de vraag om toegang: toestaan (Drive + Spreadsheet).
  *
@@ -39,6 +37,13 @@ function formulierActie_(req, wie, kantoor) {
     wie = wie.naam || wie.name || '';
   }
   wie = String(wie || '');
+  // Kantoor = iedereen die geen monteur is (rol uit medewerkers_() in Code.gs).
+  if (kantoor === undefined && wie && typeof medewerkers_ === 'function') {
+    try {
+      var mw = (medewerkers_() || []).filter(function (x) { return String(x.naam || '').toLowerCase() === wie.toLowerCase(); })[0];
+      kantoor = !!(mw && mw.rol && String(mw.rol).toLowerCase() !== 'monteur');
+    } catch (e) { kantoor = false; }
+  }
   var extra = String(PropertiesService.getScriptProperties().getProperty('FORM_KANTOOR') || '').toLowerCase().split(',').map(function (x) { return x.trim(); });
   kantoor = !!kantoor || (wie && extra.indexOf(wie.toLowerCase()) >= 0);
   try {
