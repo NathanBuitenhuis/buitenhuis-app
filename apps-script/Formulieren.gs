@@ -27,10 +27,10 @@ var FORM_SOORTEN = {
   gasdicht: { titel: 'Gasdichtheidsverklaring', map: 'Gasdichtheidsverklaringen' },
   fotos: { titel: "Foto's bij keuring", map: "Foto's keuringen" }
 };
-var FORM_KOP = ['ID', 'Tijd', 'Wie', 'Soort', 'Titel', 'Klant', 'Locatie', 'Nummer', 'Werkorder', 'PDF', "Foto's", 'Gegevens'];
+var FORM_KOP = ['ID', 'Tijd', 'Wie', 'Soort', 'Titel', 'Klant', 'Locatie', 'Nummer', 'Werkorder', 'PDF', "Foto's", 'Gegevens', 'Email klant', 'Gemaild'];
 
 function formulierActie_(req, wie, kantoor) {
-  if (!req || ['formulier', 'formulieren', 'pdf'].indexOf(req.actie) < 0) return null;
+  if (!req || ['formulier', 'formulieren', 'formulierMail', 'pdf'].indexOf(req.actie) < 0) return null;
   if (req.actie === 'pdf' && req.soort !== 'formulier') return null;
   if (wie && typeof wie === 'object') {
     if (kantoor === undefined) kantoor = !!(wie.kantoor || /beheer|kantoor/i.test(String(wie.rol || '')));
@@ -49,6 +49,7 @@ function formulierActie_(req, wie, kantoor) {
   try {
     if (req.actie === 'formulier') return formulierOpslaan_(req, wie, kantoor);
     if (req.actie === 'formulieren') return { ok: true, formulieren: formulierenLijst_(wie, kantoor) };
+    if (req.actie === 'formulierMail') return formulierMail_(req, wie, kantoor);
     return formulierPdf_(req, wie, kantoor);
   } catch (e) {
     console.error('Formulier fout: ' + (e && e.stack || e));
@@ -69,6 +70,11 @@ function formulierOpslaan_(req, wie, kantoor) {
     if (!req.handtekening) return { ok: false, fout: 'Paraaf / handtekening ontbreekt.' };
   }
   if (soort === 'fotos' && !fotos.length) return { ok: false, fout: "Geen foto's ontvangen." };
+  var email = String(v.email || '').replace(/\s+/g, '').toLowerCase();
+  if (req.mailen) {
+    if (!FORM_EMAIL_RE.test(email)) return { ok: false, fout: 'Het e-mailadres van de klant klopt niet.' };
+    if (!formMailAan_()) return { ok: false, fout: 'Mailen vanaf info@ is nog niet gekoppeld. Verstuur zonder mail.' };
+  }
 
   var nummer = soort === 'gasdicht' ? volgendGasNummer_() : '';
   var klant = v.klant || v.naam || '';
@@ -90,11 +96,16 @@ function formulierOpslaan_(req, wie, kantoor) {
 
   var id = 'FM-' + Utilities.getUuid().slice(0, 8);
   var gegevens = JSON.stringify({ velden: v, controles: req.controles || [], metingen: req.metingen || [], slot: req.slot || [], opmerking: req.opmerking || '' });
-  formTab_().appendRow([id, new Date(), wie, soort, titel, klant, locatie, nummer, req.werkorder || '', pdf.getId(), fotos.length, gegevens.slice(0, 45000)]);
+  formTab_().appendRow([id, new Date(), wie, soort, titel, klant, locatie, nummer, req.werkorder || '', pdf.getId(), fotos.length, gegevens.slice(0, 45000), email, '']);
 
   var melding = soort === 'gasdicht' ? 'Gasdichtheidsverklaring nr. ' + nummer + ' is opgeslagen' :
     soort === 'ketel' ? 'Opleverrapportage is opgeslagen' : fotos.length + " foto's zijn opgeslagen";
-  return { ok: true, melding: melding, nummer: nummer, formulieren: formulierenLijst_(wie, kantoor) };
+  var waarschuwing = false;
+  if (req.mailen) {
+    try { formMailStuur_(id, email, pdf); melding += ' en gemaild naar ' + email; }
+    catch (e) { console.error('Formulier mail fout: ' + (e && e.stack || e)); melding += ', maar mailen lukte niet. Probeer het later via de lijst.'; waarschuwing = true; }
+  }
+  return { ok: true, melding: melding, waarschuwing: waarschuwing, nummer: nummer, formulieren: formulierenLijst_(wie, kantoor) };
 }
 
 function volgendGasNummer_() {
@@ -113,13 +124,14 @@ function formulierenLijst_(wie, kantoor) {
   var sh = formTab_(), n = sh.getLastRow();
   if (n < 2) return [];
   var start = Math.max(2, n - 499);
-  var rijen = sh.getRange(start, 1, n - start + 1, 11).getValues();
+  var rijen = sh.getRange(start, 1, n - start + 1, 14).getValues();
   var tz = Session.getScriptTimeZone() || 'Europe/Amsterdam';
   return rijen.filter(function (r) { return r[0] && (kantoor || String(r[2]).toLowerCase() === String(wie).toLowerCase()); })
     .reverse().slice(0, 60).map(function (r) {
       return {
         id: r[0], tijd: r[1] instanceof Date ? Utilities.formatDate(r[1], tz, 'dd-MM HH:mm') : String(r[1]), wie: r[2], soort: r[3], titel: r[4],
-        klant: r[5], locatie: r[6], nummer: String(r[7] || ''), werkorder: r[8], pdf: r[9] ? 'ja' : '', fotos: Number(r[10]) || 0
+        klant: r[5], locatie: r[6], nummer: String(r[7] || ''), werkorder: r[8], pdf: r[9] ? 'ja' : '', fotos: Number(r[10]) || 0,
+        email: String(r[12] || ''), gemaild: r[13] ? 'ja' : ''
       };
     });
 }
@@ -136,6 +148,49 @@ function formulierPdf_(req, wie, kantoor) {
     return { ok: true, pdf: Utilities.base64Encode(f.getBlob().getBytes()), naam: f.getName() };
   }
   return { ok: false, fout: 'Niet gevonden' };
+}
+
+/* ---------- mailen naar de klant (via verstuurMail_ uit Code.gs, vanaf info@) ---------- */
+var FORM_EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i;
+function formMailAan_() {
+  return typeof verstuurMail_ === 'function' && !!PropertiesService.getScriptProperties().getProperty('MS_REFRESH');
+}
+
+function formulierMail_(req, wie, kantoor) {
+  var email = String(req.email || '').replace(/\s+/g, '').toLowerCase();
+  if (!FORM_EMAIL_RE.test(email)) return { ok: false, fout: 'Het e-mailadres van de klant klopt niet.' };
+  if (!formMailAan_()) return { ok: false, fout: 'Mailen vanaf info@ is nog niet gekoppeld.' };
+  var sh = formTab_(), n = sh.getLastRow();
+  var rijen = n > 1 ? sh.getRange(2, 1, n - 1, 10).getValues() : [];
+  for (var i = rijen.length - 1; i >= 0; i--) {
+    var r = rijen[i];
+    if (r[0] !== req.id) continue;
+    if (!kantoor && String(r[2]).toLowerCase() !== String(wie).toLowerCase()) return { ok: false, fout: 'Geen toegang tot dit formulier' };
+    if (r[3] === 'fotos') return { ok: false, fout: "Foto's worden niet los gemaild." };
+    formMailStuur_(r[0], email, DriveApp.getFileById(r[9]));
+    return { ok: true, melding: 'Gemaild naar ' + email, formulieren: formulierenLijst_(wie, kantoor) };
+  }
+  return { ok: false, fout: 'Niet gevonden' };
+}
+
+function formMailStuur_(id, email, pdf) {
+  var sh = formTab_(), n = sh.getLastRow();
+  var rijen = sh.getRange(2, 1, n - 1, 14).getValues(), rij = -1, r = null;
+  for (var i = rijen.length - 1; i >= 0; i--) if (rijen[i][0] === id) { rij = i + 2; r = rijen[i]; break; }
+  if (!r) throw new Error('Formulier niet gevonden');
+  var g = {}; try { g = JSON.parse(r[11] || '{}').velden || {}; } catch (e) { g = {}; }
+  var gas = r[3] === 'gasdicht';
+  var waar = String(r[6] || '');
+  var onderwerp = (gas ? 'Gasdichtheidsverklaring nr. ' + r[7] : 'Opleverrapportage ' + String(r[4] || 'onderhoud').toLowerCase()) + (waar ? ' - ' + waar : '');
+  var html = '<p>Beste ' + e_(r[5] || 'klant') + ',</p>' +
+    '<p>In de bijlage vindt u ' + (gas ? 'de verklaring van gasdichtheid' : 'het opleverings- en beproevingsrapport van het gasverbrandingstoestel') +
+    (waar ? ' (' + e_(waar) + ')' : '') + (g.datum ? ' van ' + e_(datumNl_(g.datum)) : '') + '.</p>' +
+    '<p>Heeft u vragen? Beantwoord dan deze e-mail of bel ons op (055) 506 14 92.</p>' +
+    '<p>Met vriendelijke groet,<br><br>Buitenhuis Recreatie Techniek<br>Wilmersdorf 14, 7327 AC Apeldoorn<br>(055) 506 14 92 · info@buitenhuisrecreatietechniek.nl</p>';
+  verstuurMail_(email, onderwerp, html, pdf.getBlob().setName(pdf.getName()));
+  var oud = String(r[13] || '');
+  var tz = Session.getScriptTimeZone() || 'Europe/Amsterdam';
+  sh.getRange(rij, 13, 1, 2).setValues([[email, (oud ? oud + '; ' : '') + email + ' ' + Utilities.formatDate(new Date(), tz, 'dd-MM-yyyy HH:mm')]]);
 }
 
 /* ---------- opslagplekken ---------- */
@@ -155,6 +210,8 @@ function formTab_() {
     sh.appendRow(FORM_KOP);
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, FORM_KOP.length).setFontWeight('bold');
+  } else if (sh.getLastColumn() < FORM_KOP.length) {
+    sh.getRange(1, 1, 1, FORM_KOP.length).setValues([FORM_KOP]).setFontWeight('bold');
   }
   return sh;
 }
