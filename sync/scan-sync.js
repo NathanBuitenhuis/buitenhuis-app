@@ -57,46 +57,29 @@
   }
 
   /* ---------- zoeken in Bouwmakers (scans zonder werkorder) ----------
-   * Bouwmakers laadt de hele lijst in de pagina (ag-grid). We openen de lijst in een verborgen iframe en lopen
-   * de rijen langs. NOOIT filters zetten: Bouwmakers onthoudt filters per gebruiker.
+   * Zelfde zoekvraag als de lijsten in Bouwmakers (/grid/search_data), met disable_save_preferences zodat
+   * de filters van de gebruiker NIET veranderen. Gebruikt jQuery van de Bouwmakers-pagina.
    */
-  const lijsten = {};
-  function lijst(pad) {
-    if (lijsten[pad]) return lijsten[pad];
-    lijsten[pad] = new Promise((klaar, fout) => {
-      const f = document.createElement('iframe');
-      f.style.cssText = 'position:fixed;left:-9999px;top:0;width:1200px;height:800px;opacity:0';
-      f.src = BM + pad;
-      document.body.appendChild(f);
-      let n = 0;
-      const t = setInterval(() => {
-        n++;
-        try {
-          const g = f.contentWindow.gridObj;
-          if (g && g.api && g.api.getDisplayedRowCount() > 0) {
-            clearInterval(t);
-            const rijen = []; g.api.forEachNode((x) => { if (x.data) rijen.push(x.data); });
-            klaar(rijen); setTimeout(() => f.remove(), 1000);
-          }
-        } catch (e) { /* nog niet klaar */ }
-        if (n > 60) { clearInterval(t); f.remove(); delete lijsten[pad]; fout(new Error('lijst ' + pad + ' laadde niet')); }
-      }, 1000);
-    });
-    setTimeout(() => { delete lijsten[pad]; }, 10 * 60 * 1000);
-    return lijsten[pad];
+  async function zoekBM(grid, kol, type, waarde) {
+    const f = {}, m = {};
+    f[kol] = { operator: 'AND', conditions: [{ type: type, value: waarde }] };
+    m[kol] = { filterType: 'text', type: type, filter: waarde };
+    const r = await window.jQuery.ajax({ url: BM + '/grid/search_data', type: 'post', dataType: 'json',
+      data: { filters_model: m, filters: f, current_page: 1, pager_page_size: 20, grid_type: grid, use_grid: true, disable_save_preferences: 1 } });
+    return (r && r.rows) || [];
   }
   const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   async function zoekWerkorder(nr) {
     const d = String(nr || '').replace(/\D/g, '').replace(/^0+/, '');
     if (!d) return null;
-    const rijen = await lijst('/workorders/index');
-    const hit = rijen.filter((r) => String(r.document_number || '').replace(/\D/g, '').replace(/^0+/, '') === d && /^W/i.test(r.document_number || ''));
+    const rijen = await zoekBM('workorders_index', 'document_number', 'contains', d);
+    const hit = rijen.filter((r) => String(r.document_number || '').replace(/\D/g, '').replace(/^0+/, '') === d && /^W-/i.test(r.document_number || ''));
     return hit.length === 1 ? hit[0] : null;
   }
   async function zoekRelatie(naam) {
     const n = norm(naam);
     if (n.length < 3) return null;
-    const rijen = await lijst('/relations');
+    const rijen = await zoekBM('relations_index', 'name', 'equals', String(naam).trim());
     const hit = rijen.filter((r) => norm(r.name) === n);
     return hit.length === 1 ? hit[0] : null;
   }
