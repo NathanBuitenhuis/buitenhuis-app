@@ -4,7 +4,7 @@
  *
  * Sleutel: Projectinstellingen (tandwiel) > Scripteigenschappen > eigenschap toevoegen
  *   OPENAI_API_KEY = jouw sleutel   (nooit in de app of in GitHub zetten)
- *   OPENAI_SPRAAK_MODEL = gpt-4o-transcribe   (optioneel, dit is de standaard)
+ *   OPENAI_SPRAAK_MODEL = gpt-transcribe   (optioneel, dit is de standaard)
  *
  * In Code.gs, op de plek waar de andere acties staan (bij 'netjes'), NA de controle
  * van de inlogsleutel, deze twee regels toevoegen (gebruik dezelfde manier van
@@ -38,13 +38,18 @@ function spraakNaarTekst_(req) {
   var ext = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/wav': 'wav' }[mime] || 'webm';
   var blob = Utilities.newBlob(Utilities.base64Decode(req.audio), mime, 'spraak.' + ext);
   if (blob.getBytes().length > 24 * 1024 * 1024) return { ok: false, fout: 'Opname te lang' };
-  var model = PropertiesService.getScriptProperties().getProperty('OPENAI_SPRAAK_MODEL') || 'gpt-4o-transcribe';
-  var res = UrlFetchApp.fetch('https://api.openai.com/v1/audio/transcriptions', {
-    method: 'post',
-    headers: { Authorization: 'Bearer ' + sleutel },
-    payload: { file: blob, model: model, language: 'nl', prompt: SPRAAK_PROMPT, response_format: 'json' },
-    muteHttpExceptions: true
-  });
+  var model = PropertiesService.getScriptProperties().getProperty('OPENAI_SPRAAK_MODEL') || 'gpt-transcribe';
+  var stuur = function (payload) {
+    return UrlFetchApp.fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'post',
+      headers: { Authorization: 'Bearer ' + sleutel },
+      payload: payload,
+      muteHttpExceptions: true
+    });
+  };
+  var res = stuur({ file: blob, model: model, language: 'nl', prompt: SPRAAK_PROMPT, response_format: 'json' });
+  // Kent het model 'language' of 'prompt' niet? Dan nog een keer zonder.
+  if (res.getResponseCode() === 400) res = stuur({ file: blob, model: model });
   var code = res.getResponseCode();
   if (code !== 200) {
     console.error('Spraak fout ' + code + ': ' + res.getContentText().slice(0, 500));
