@@ -28,8 +28,8 @@
 var SCAN_TAB = 'Scans';
 var SCAN_MAPNAAM = 'Buitenhuis scans';
 var SCAN_MODEL_STANDAARD = 'claude-opus-5-5';
-var SCAN_KOP = ['Scan', 'Tijd', 'Medewerker', 'Werkorder ID', 'Werkorder', 'Klant', 'Notitie', "Pagina's", 'Uitgelezen', 'PDF', 'Status', 'Bouwmakers', 'Offerte', 'Opmerking', 'Map'];
-var SC = { id: 0, tijd: 1, wie: 2, woId: 3, wo: 4, klant: 5, notitie: 6, pag: 7, uit: 8, pdf: 9, status: 10, bm: 11, offerte: 12, opm: 13, map: 14 };
+var SCAN_KOP = ['Scan', 'Tijd', 'Medewerker', 'Werkorder ID', 'Werkorder', 'Klant', 'Notitie', "Pagina's", 'Uitgelezen', 'PDF', 'Status', 'Bouwmakers', 'Offerte', 'Opmerking', 'Map', 'Navragen'];
+var SC = { id: 0, tijd: 1, wie: 2, woId: 3, wo: 4, klant: 5, notitie: 6, pag: 7, uit: 8, pdf: 9, status: 10, bm: 11, offerte: 12, opm: 13, map: 14, nav: 15 };
 
 function scanActie_(req, wie) {
   if (!req) return null;
@@ -311,7 +311,26 @@ function syncStatus_() {
  * Wordt na elke scan / aanpassing / sync opnieuw opgebouwd. Gaat via de Drive-API met de
  * bestaande Drive-toegang (geen extra toestemming nodig). Doc-id in scripteigenschap SCAN_NAVRAAG_DOC.
  */
-function navragenDocStil_() { try { navragenDoc_(); } catch (e) { console.warn('Navragen-doc: ' + (e && e.message || e)); } }
+function navragenDocStil_() {
+  try { scanNavKolom_(); } catch (e) { console.warn('Navragen-kolom: ' + (e && e.message || e)); }
+  try { navragenDoc_(); } catch (e) { console.warn('Navragen-doc: ' + (e && e.message || e)); }
+}
+/* Kolom "Navragen" in tabblad Scans: per scan wat nagevraagd moet worden (zelfde inhoud als het Doc). */
+function scanNavTekst_(r) {
+  if (r[SC.status] === 'verwijderd') return '';
+  var u = {}; try { u = JSON.parse(r[SC.uit] || '{}'); } catch (e) { u = {}; }
+  var t = (u.navragen || []).map(function (x) { return '• ' + x; });
+  if ((u.aannames || []).length) t = t.concat(['Aangenomen bij offerte:'], u.aannames.map(function (x) { return '• ' + x; }));
+  return t.join('\n');
+}
+function scanNavKolom_() {
+  var sh = scanTab_(), n = sh.getLastRow();
+  if (n < 2) return;
+  var rijen = sh.getRange(2, 1, n - 1, SCAN_KOP.length).getValues();
+  var kol = sh.getRange(2, SC.nav + 1, n - 1, 1);
+  kol.setValues(rijen.map(function (r) { return [r[SC.id] ? scanNavTekst_(r) : r[SC.nav]]; }));
+  kol.setWrap(true).setVerticalAlignment('top');
+}
 function navragenDoc_() {
   var sh = scanTab_(), n = sh.getLastRow();
   var rijen = n < 2 ? [] : sh.getRange(2, 1, n - 1, SCAN_KOP.length).getValues().filter(function (r) { return r[SC.id] && r[SC.status] !== 'verwijderd'; }).reverse().slice(0, 80);
@@ -390,6 +409,10 @@ function scanTab_() {
     sh.appendRow(SCAN_KOP);
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, SCAN_KOP.length).setFontWeight('bold');
+  }
+  if (sh.getRange(1, SCAN_KOP.length).getValue() !== SCAN_KOP[SCAN_KOP.length - 1]) {
+    sh.getRange(1, SCAN_KOP.length).setValue(SCAN_KOP[SCAN_KOP.length - 1]).setFontWeight('bold');
+    sh.setColumnWidth(SCAN_KOP.length, 420);
   }
   return sh;
 }
