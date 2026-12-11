@@ -1,6 +1,6 @@
 /* scan-sync.js – gescande papieren opnames naar Bouwmakers (stap 3 van de scanfunctie).
  *
- * Draait in een INGELOGD Bouwmakers-tabblad (buitenhuis.bouwmakers.nl) in Chrome op de pc van Erik-Jan.
+ * Draait in een INGELOGD Bouwmakers-tabblad (buitenhuis.bouwmakers.nl) in Chrome op de iMac op kantoor.
  * Bouwmakers heeft geen API en zit achter Cloudflare, dus dit kan alleen vanuit dat tabblad.
  *
  *   BuitenhuisScanSync.run({ endpoint, syncSleutel })   -> één keer: alle nieuwe scans verwerken

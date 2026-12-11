@@ -60,14 +60,14 @@
     laadSync();
   }
 
-  /* ---------- nu syncen (de pc van Erik-Jan pakt het op) ---------- */
+  /* ---------- nu syncen (de iMac op kantoor pakt het op) ---------- */
   function tekenSync(st) {
     if (!st) return;
     let t = 'Gaat vanzelf op werkdagen om 10:00 en 15:00.';
-    if (st.gevraagd) t = 'Sync gevraagd om ' + st.gevraagd + '. ' + (st.online ? 'De pc van Erik-Jan pakt het zo op.' : 'Wacht op de pc van Erik-Jan (staat die aan, met Bouwmakers open?).');
-    else if (st.online) t = 'De pc van Erik-Jan staat klaar' + (st.laatste ? ', laatste sync ' + st.laatste : '') + '.';
+    if (st.gevraagd) t = 'Sync gevraagd om ' + st.gevraagd + '. ' + (st.online ? 'De iMac op kantoor pakt het binnen een minuut op.' : 'Wacht op de iMac op kantoor (staat die aan, met het sync-tabblad open?).');
+    else if (st.online) t = 'De iMac op kantoor staat klaar' + (st.laatste ? ', laatste sync ' + st.laatste : '') + '.';
     else t += st.laatste ? ' Laatste sync: ' + st.laatste + '.' : '';
-    if (!st.online && !st.gevraagd && st.gezien) t += ' Pc Erik-Jan laatst gezien: ' + st.gezien + '.';
+    if (!st.online && !st.gevraagd && st.gezien) t += ' iMac laatst gezien: ' + st.gezien + '.';
     $('scSyncTekst').textContent = t;
   }
   async function laadSync() {
@@ -77,7 +77,7 @@
   async function syncNu() {
     const r = await BH().api(BH().metSleutel({ actie: 'syncNu' }));
     if (!r || !r.ok) { BH().toast(serverFout(r)); return; }
-    tekenSync(r.sync); BH().toast(r.melding);
+    tekenSync(r.sync); BH().toast('Sync gevraagd. De iMac op kantoor pakt het binnen een minuut op.');
     // na een minuut of twee de lijst verversen
     setTimeout(() => { laadLijst(); laadSync(); }, 75000);
     setTimeout(() => { laadLijst(); laadSync(); }, 150000);
