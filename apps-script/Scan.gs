@@ -232,7 +232,7 @@ function scanVerwijder_(req, wie, weg) {
 }
 
 /* ---------- sync naar Bouwmakers (alleen met de sync-sleutel) ----------
- * Het sync-script in een ingelogd Bouwmakers-tabblad (pc Erik-Jan) vraagt:
+ * Het sync-script in een ingelogd Bouwmakers-tabblad (iMac op kantoor) vraagt:
  *   nieuweScans    -> scans met status 'nieuw' en een werkorder, met pdf (base64) en uitgelezen gegevens
  *   scanGemarkeerd -> status / Bouwmakers / Offerte / Opmerking bijwerken
  *   syncVraag      -> "is er op Nu syncen gedrukt?" (en: de pc is online)
@@ -300,7 +300,7 @@ function scanMarkeer_(req) {
 function syncNuVragen_(wie) {
   var p = PropertiesService.getScriptProperties();
   p.setProperty('SYNC_NU', Date.now() + '|' + wie);
-  return { ok: true, melding: 'Sync gevraagd. De pc van Erik-Jan pakt het binnen een minuut op als die aan staat.', sync: syncStatus_() };
+  return { ok: true, melding: 'Sync gevraagd. De iMac op kantoor pakt het binnen een minuut op.', sync: syncStatus_() };
 }
 function syncStatus_() {
   var p = PropertiesService.getScriptProperties();
