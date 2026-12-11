@@ -1,17 +1,10 @@
 /* Spraak.gs – spraak uitschrijven met AI (OpenAI).
  *
- * Zet dit als NIEUW bestand "Spraak" naast Code.gs in het Apps Script-project.
- *
- * Sleutel: Projectinstellingen (tandwiel) > Scripteigenschappen > eigenschap toevoegen
- *   OPENAI_API_KEY = jouw sleutel   (nooit in de app of in GitHub zetten)
+ * Sleutel: Projectinstellingen (tandwiel) > Scripteigenschappen
+ *   OPENAI_API_KEY = sleutel   (nooit in de app of in GitHub zetten)
  *   OPENAI_SPRAAK_MODEL = gpt-transcribe   (optioneel, dit is de standaard)
  *
- * In Code.gs, op de plek waar de andere acties staan (bij 'netjes'), NA de controle
- * van de inlogsleutel, deze twee regels toevoegen (gebruik dezelfde manier van
- * antwoorden als de andere acties):
- *   if (req.actie === 'spraakAan')   return <antwoord>(spraakAan_());
- *   if (req.actie === 'transcribeer') return <antwoord>(spraakNaarTekst_(req));
- * Daarna: Implementeren > Implementaties beheren > nieuwe versie (zelfde /exec-URL).
+ * Aangeroepen vanuit Code.gs (verwerk_): case 'spraakAan' en case 'transcribeer'.
  */
 
 // Vakwoorden helpen de AI om ze goed te schrijven.
