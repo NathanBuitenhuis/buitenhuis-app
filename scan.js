@@ -67,7 +67,7 @@
     if (st.gevraagd) t = 'Sync gevraagd om ' + st.gevraagd + '. ' + (st.online ? 'De iMac op kantoor pakt het binnen een minuut op.' : 'Wacht op de iMac op kantoor (staat die aan, met het sync-tabblad open?).');
     else if (st.online) t = 'De iMac op kantoor staat klaar' + (st.laatste ? ', laatste sync ' + st.laatste : '') + '.';
     else t += st.laatste ? ' Laatste sync: ' + st.laatste + '.' : '';
-    if (!st.online && !st.gevraagd && st.gezien) t += ' iMac laatst gezien: ' + st.gezien + '.';
+    if (!st.online && !st.gevraagd) t += ' Let op: de iMac op kantoor doet nu niets' + (st.gezien ? ' (laatst gezien ' + st.gezien + ')' : '') + '. Is Bouwmakers daar nog ingelogd en staat het sync-tabblad open?';
     $('scSyncTekst').textContent = t;
   }
   async function laadSync() {
@@ -77,7 +77,10 @@
   async function syncNu() {
     const r = await BH().api(BH().metSleutel({ actie: 'syncNu' }));
     if (!r || !r.ok) { BH().toast(serverFout(r)); return; }
-    tekenSync(r.sync); BH().toast('Sync gevraagd. De iMac op kantoor pakt het binnen een minuut op.');
+    tekenSync(r.sync);
+    BH().toast(r.sync && !r.sync.online
+      ? 'Sync gevraagd, maar de iMac reageert nu niet (Bouwmakers uitgelogd of tabblad dicht?). Hij doet het zodra hij weer draait.'
+      : 'Sync gevraagd. De iMac op kantoor pakt het binnen een minuut op.');
     // na een minuut of twee de lijst verversen
     setTimeout(() => { laadLijst(); laadSync(); }, 75000);
     setTimeout(() => { laadLijst(); laadSync(); }, 150000);

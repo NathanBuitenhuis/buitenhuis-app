@@ -154,6 +154,10 @@
     if (bezig) return;
     bezig = true;
     try {
+      // Uitgelogd bij Bouwmakers? Dan niet bij de server melden: de app ziet de iMac dan als "doet niets"
+      // en de vraag blijft staan tot er weer iemand ingelogd is.
+      const bm = await fetch('/workorders/index', { credentials: 'include' });
+      if (/\/login/.test(bm.url) || !bm.ok) { console.warn('[scan-sync] Bouwmakers uitgelogd, wacht'); return; }
       const v = await server({ actie: 'syncVraag' });
       if (v.nu) {
         console.log('[scan-sync] Nu syncen gevraagd door ' + v.door);
