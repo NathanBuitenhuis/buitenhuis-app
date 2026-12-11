@@ -1519,6 +1519,10 @@
     });
   }
 
+  // Niet inzoomen met twee vingers of dubbeltikken (iOS negeert user-scalable=no).
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
   window.BH = { api: api, esc: esc, toast: toast, data: () => data, toon: toon, metSleutel: metSleutel };
 
   async function start() {
