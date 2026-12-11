@@ -426,6 +426,70 @@
     <input id="scBestand" type="file" accept="image/*,application/pdf" multiple hidden>
   </main>
 
+  <!-- Bouwtekening-generator (kantoor): berging invullen -> A3-tekening als PDF -->
+  <main id="schermTekening" class="scherm breed" hidden>
+    <h1>Bouwtekening berging</h1>
+    <p class="uitleg">Vul in wat je weet. Wat leeg blijft komt als aanname op de tekening, met "graag controleren". Wanden zijn gezien van voren: voorzijde = de lange kant, links en rechts zoals je ervoor staat.</p>
+    <div class="btraster">
+      <div class="btinvoer">
+        <section class="blok">
+          <h2>Project</h2>
+          <div class="bt2"><label>Werkordernummer<input id="btWo" placeholder="W-03150" autocapitalize="characters"></label><label>Offertenummer<input id="btOfferte" inputmode="numeric" placeholder="mag leeg"></label></div>
+          <label>Locatie<input id="btLocatie" placeholder="Park, kavel, adres"></label>
+          <label>Opdrachtgever<input id="btOpdrachtgever" placeholder="mag leeg"></label>
+          <label>Omschrijving<input id="btProject" value="Realiseren berging"></label>
+        </section>
+        <section class="blok">
+          <h2>Maten (buitenwerks, mm)</h2>
+          <div class="bt3"><label>Lengte (voorzijde)<input id="btLengte" inputmode="numeric" placeholder="2980"></label><label>Breedte (zijkant)<input id="btBreedte" inputmode="numeric" placeholder="2000"></label><label>Hoogte<input id="btHoogte" inputmode="numeric" placeholder="2830"></label></div>
+          <label>Welke wand staat tegen het chalet?<select id="btChalet"><option value="">— niet ingevuld —</option><option value="achter">Achterzijde</option><option value="links">Linkerzijde</option><option value="rechts">Rechterzijde</option><option value="voor">Voorzijde</option><option value="geen">Geen (vrijstaand)</option></select></label>
+        </section>
+        <section class="blok">
+          <h2>Deur</h2>
+          <div class="bt2"><label>Op welke wand<select id="btDeurWand"><option value="">— niet ingevuld —</option><option value="voor">Voorzijde</option><option value="links">Linkerzijde</option><option value="rechts">Rechterzijde</option><option value="achter">Achterzijde</option></select></label>
+          <label>Waar op die wand<select id="btDeurPlek"><option value="">— niet ingevuld —</option><option value="midden">In het midden</option><option value="links">Links (bij de hoek)</option><option value="rechts">Rechts (bij de hoek)</option><option value="maat">Op maat</option></select></label></div>
+          <label id="btDeurAfstandRij" hidden>Afstand linkerhoek tot deur (mm, gezien van buiten)<input id="btDeurAfstand" inputmode="numeric" placeholder="550"></label>
+          <div class="bt2"><label>Deur breed (mm)<input id="btDeurB" inputmode="numeric" placeholder="900"></label><label>Deur hoog (mm)<input id="btDeurH" inputmode="numeric" placeholder="2100"></label></div>
+          <label>Draairichting (gezien van buiten)<select id="btDraai"><option value="">— niet ingevuld —</option><option value="buiten-links">Naar buiten, scharnieren links</option><option value="buiten-rechts">Naar buiten, scharnieren rechts</option><option value="binnen-links">Naar binnen, scharnieren links</option><option value="binnen-rechts">Naar binnen, scharnieren rechts</option></select></label>
+        </section>
+        <section class="blok">
+          <h2>Bekleding en dak</h2>
+          <label>Buitenbekleding<input id="btBuiten" list="btBuitenLijst" placeholder="Wanders plank zwart 140 x 18 mm, liggend"></label>
+          <datalist id="btBuitenLijst"><option value="Wanders plank zwart 140 x 18 mm, liggend"><option value="Wanders plank zwart 140 x 18 mm, staand"><option value="Douglas plank 195 x 18 mm, liggend"><option value="Lariks rabat 195 x 22 mm, liggend"><option value="Vuren plank geïmpregneerd 145 x 18 mm, staand"><option value="Rockpanel plaat 8 mm, antraciet"></datalist>
+          <label>Binnenbekleding<input id="btBinnen" list="btBinnenLijst" placeholder="underlayment 18 mm"></label>
+          <datalist id="btBinnenLijst"><option value="underlayment 18 mm"><option value="OSB 12 mm"><option value="multiplex 12 mm"><option value="geen"></datalist>
+          <label>Daktype<select id="btDak"><option value="">— niet ingevuld —</option><option value="plat-epdm">Plat dak, EPDM</option><option value="plat-bitumen">Plat dak, bitumen</option><option value="lessenaar-epdm">Lessenaarsdak, EPDM</option><option value="lessenaar-platen">Lessenaarsdak, dakplaten</option><option value="zadel-pannen">Zadeldak, dakpanplaten</option></select></label>
+          <label id="btHoogteLaagRij" hidden><span id="btHoogteLaagLabel">Hoogte laagste kant (mm) </span><input id="btHoogteLaag" inputmode="numeric" placeholder="bijv. 2400"></label>
+          <div class="bt2"><label>Plek dakafvoer<select id="btAfvoer"><option value="">— niet ingevuld —</option><option value="linksachter">Links achter</option><option value="rechtsachter">Rechts achter</option><option value="linksvoor">Links voor</option><option value="rechtsvoor">Rechts voor</option><option value="geen">Geen afvoer</option></select></label>
+          <label>Afvoer naar<input id="btAfvoerNaar" list="btAfvoerLijst" placeholder="HWA chalet"></label></div>
+          <datalist id="btAfvoerLijst"><option value="HWA chalet"><option value="grind / infiltratie"><option value="regenton"><option value="riool"></datalist>
+        </section>
+        <section class="blok">
+          <h2>Overig</h2>
+          <div class="bt3"><label>Roosters<select id="btRoosters"><option value="">— ? —</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+          <label>Elektra<select id="btElektra"><option value="">— ? —</option><option value="ja">Ja</option><option value="nee">Nee</option></select></label>
+          <label>Isolatie<select id="btIsolatie"><option value="">— ? —</option><option value="ja">Ja</option><option value="nee">Nee</option></select></label></div>
+          <label>Vloer<input id="btVloer" list="btVloerLijst" placeholder="bestaande bestrating"></label>
+          <datalist id="btVloerLijst"><option value="bestaande bestrating"><option value="betonplaat 100 mm"><option value="tegels op zand"></datalist>
+          <label>Toelichting op de tekening<textarea id="btOpmerking" rows="2" placeholder="mag leeg"></textarea></label>
+        </section>
+      </div>
+      <div class="btuitvoer">
+        <div id="btVoorbeeld" class="btvoorbeeld"><div class="leeg">Tekening wordt gemaakt…</div></div>
+        <p id="btAannames" class="tip"></p>
+        <button id="btDownload" class="hoofdknop">⬇ PDF downloaden (A3)</button>
+        <section class="blok">
+          <h2>Mailen</h2>
+          <label>E-mailadres<input id="btEmail" type="email" inputmode="email" autocomplete="off" placeholder="naam@voorbeeld.nl"></label>
+          <label>Bericht (mag leeg)<textarea id="btBericht" rows="2" placeholder="Bijgaand de bouwtekening van de berging."></textarea></label>
+          <button id="btMail" class="tweede">✉ PDF mailen</button>
+          <p class="tip">Gaat vanaf de app met info@ als antwoordadres. Er komt ook een kopie in Google Drive (map Buitenhuis bouwtekeningen).</p>
+        </section>
+        <button id="btLeeg" class="tekstknop midden">Leeg formulier beginnen</button>
+      </div>
+    </div>
+  </main>
+
   <!-- Bijsnijden van een scan -->
   <div id="scSnij" class="scsnij" hidden>
     <div class="scsnijkop">Sleep de 4 hoeken naar de hoeken van het papier</div>
@@ -452,6 +516,7 @@
     <button data-tab="Keuring"><span>✅</span>Keuring</button>
     <button data-tab="Bus"><span>🚐</span>Mijn bus</button>
     <button data-tab="Scan" id="tabScan" hidden><span>📄</span>Opnames scannen</button>
+    <button data-tab="Tekening" id="tabTekening" hidden><span>📐</span>Bouwtekening</button>
     <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
     <button data-tab="Beheer" id="tabBeheer" hidden><span>🔐</span>Beheer</button>
   </div>
@@ -470,6 +535,7 @@
   <script src="demo.js"></script>
   <script src="beheer.js"></script>
   <script src="scan.js"></script>
+  <script src="bouwtekening.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

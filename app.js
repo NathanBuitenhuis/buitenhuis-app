@@ -46,20 +46,21 @@
   }
 
   /* ---------- schermen ---------- */
-  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan'];
+  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan', 'Tekening'];
   function toon(naam, terug) {
     SCHERMEN.forEach((s) => { $('scherm' + s).hidden = s !== naam; });
     $('tabs').hidden = naam === 'Login';
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
     $('knopTerug').hidden = naam !== 'Wo';
-    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Keuring: 'Keuring', Voorraad: 'Voorraad', Beheer: 'Beheer', Scan: 'Opnames scannen', Login: 'Werkbonnen' }[naam];
+    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Keuring: 'Keuring', Voorraad: 'Voorraad', Beheer: 'Beheer', Scan: 'Opnames scannen', Tekening: 'Bouwtekening', Login: 'Werkbonnen' }[naam];
     document.querySelectorAll('.tabs button[data-tab], .meermenu button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
-    $('tabMeer').classList.toggle('actief', ['Keuring', 'Bus', 'Voorraad', 'Beheer', 'Scan'].indexOf(naam) >= 0);
+    $('tabMeer').classList.toggle('actief', ['Keuring', 'Bus', 'Voorraad', 'Beheer', 'Scan', 'Tekening'].indexOf(naam) >= 0);
     $('meerMenu').hidden = true;
     if (!terug) geschiedenis.push(naam);
     if (naam === 'Keuring') { kiesKrSoort(krSoort, true); laadFmLijst(); }
     if (naam === 'Beheer' && window.BEHEER) window.BEHEER.open();
     if (naam === 'Scan' && window.SCAN) window.SCAN.open();
+    if (naam === 'Tekening' && window.TEKENING) window.TEKENING.open();
     window.scrollTo(0, 0);
   }
 
@@ -85,7 +86,7 @@
     $('busNaam').textContent = r.bus || 'geen bus';
     $('busNaam').hidden = !r.bus;
     $('tabVoorraad').hidden = !r.kantoor;
-    $('tabScan').hidden = !r.kantoor; $('knopScanOpen').hidden = !r.kantoor;
+    $('tabScan').hidden = !r.kantoor; $('tabTekening').hidden = !r.kantoor; $('knopScanOpen').hidden = !r.kantoor;
     if (window.BEHEER) window.BEHEER.check(r.naam);
     tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); tekenKeuringen(); tekenKrMail(); if (r.kantoor) tekenVoorraad();
   }

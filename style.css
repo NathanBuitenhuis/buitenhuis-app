@@ -261,3 +261,12 @@ textarea { resize: vertical; }
 body.scgeenscroll { overflow: hidden; }
 .scverwijder { color: var(--rood); display: block; margin-top: 10px; }
 .scverwijderd { opacity: .55; }
+
+/* Bouwtekening-generator */
+.btraster { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 900px) { .btraster { grid-template-columns: 380px 1fr; align-items: start; } .btuitvoer { position: sticky; top: 70px; } }
+.bt2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.bt3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 10px; }
+.btvoorbeeld { display: grid; gap: 10px; }
+.btvoorbeeld .btblad { display: block; width: 100%; height: auto; background: #fff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+#schermTekening { max-width: 1400px; }
