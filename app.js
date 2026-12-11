@@ -747,7 +747,7 @@
   let krTekent = false;
 
   function legeKeuring() {
-    return { kop: {}, datum: new Date().toISOString().slice(0, 10), wo: null, w: {}, t: {}, waar: {}, bijz: '', eind: '', getekend: false, fotos: [] };
+    return { kop: {}, datum: new Date().toISOString().slice(0, 10), wo: null, w: {}, t: {}, waar: {}, bijz: '', eind: '', getekend: false, fotos: [], auto: {}, info: null };
   }
   function laadKeuring() {
     let c = null;
@@ -852,7 +852,7 @@
   }
   function vulKlant(k, overschrijf) {
     $('kr_opdrachtgever').value = k[0];
-    [['kr_email', k[1]], ['kr_telefoon', k[2]], ['kr_adres', k[3]], ['kr_postcode', k[4]]].forEach(([id, v]) => { if (v && (overschrijf || !$(id).value)) $(id).value = v; });
+    [['kr_email', k[1]], ['kr_telefoon', k[2]], ['kr_adres', k[3]], ['kr_postcode', k[4]]].forEach(([id, v]) => { if (overschrijf || (v && !$(id).value)) $(id).value = v || ''; });
     $('krKlantKeuze').hidden = true;
     bewaarKeuring();
   }
@@ -907,10 +907,10 @@
   let krMailBev = { id: '', t: 0 };
   function koppelKeuring() {
     laadKeuring();
-    $('kr_opdrachtgever').addEventListener('input', zoekKlant);
+    $('kr_opdrachtgever').addEventListener('input', () => { kr.info = null; zoekKlant(); });
     $('kr_opdrachtgever').addEventListener('blur', () => setTimeout(() => { $('krKlantKeuze').hidden = true; }, 250));
     $('krKlantKeuze').addEventListener('pointerdown', (e) => e.preventDefault());
-    $('krKlantKeuze').addEventListener('click', (e) => { const b = e.target.closest('[data-klant]'); if (b) vulKlant(klantTreffers[Number(b.dataset.klant)], true); });
+    $('krKlantKeuze').addEventListener('click', (e) => { const b = e.target.closest('[data-klant]'); if (!b) return; const k = klantTreffers[Number(b.dataset.klant)]; vulKlant(k, true); haalTechniek('caravan', k[0], k[3]); });
     $('knopKrMail').addEventListener('click', () => verstuurKeuring(true));
     $('krLijst').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-krmail]');
@@ -961,6 +961,7 @@
       if (!$('kr_park').value) { const p = (w.titel || '').split(/\s+-\s+/)[0].trim(); if (p && p !== w.titel) $('kr_park').value = p; }
       $('krWoZoek').value = ''; $('krWoKeuze').innerHTML = '';
       tekenKrWo(); bewaarKeuring();
+      haalTechniek('caravan', w.klant, w.adres, kavel ? kavel[1] : '');
     });
     $('krWoGekozen').addEventListener('click', (e) => { if (e.target.id === 'krWoWeg') { kr.wo = null; tekenKrWo(); bewaarKeuring(); } });
     $('knopKrSpreek').addEventListener('click', () => startLuisteren({ vak: 'krBijz', tip: 'krTip', knop: 'knopKrSpreek', scheiding: '. ', bewaar: bewaarKeuring }));
@@ -1034,7 +1035,7 @@
   function vandaagIso() { return new Date().toISOString().slice(0, 10); }
   function voornaam() { return data && data.naam ? data.naam.split(' ')[0] : ''; }
   function legeForm(soort) {
-    const f = { v: {}, c: {}, m: {}, s: {}, opmerking: '', wo: null, fotos: [], getekend: false };
+    const f = { v: {}, c: {}, m: {}, s: {}, opmerking: '', wo: null, fotos: [], getekend: false, auto: {}, info: null };
     f.v.datum = vandaagIso();
     if (soort === 'ketel') {
       f.v.technicus = voornaam();
@@ -1135,6 +1136,106 @@
       if (k[4]) zetVeld(soort, 'postcode', k[4]);
     }
     bewaarForm(soort);
+  }
+
+  /* ---------- technische gegevens uit Bouwmakers (merk/type, serienummer, bouwjaar, park, kavel) ----------
+   * Bij het kiezen van een klant of werkorder vraagt de app de gegevens op die in Bouwmakers bij die klant staan
+   * (tabblad Techniek + onderhoudscontract). Alleen lege velden, of velden die de app zelf eerder invulde,
+   * worden (opnieuw) ingevuld: wat de monteur zelf typt blijft staan en alles blijft aan te passen. */
+  const MERKEN = ['itho daalderop', 'atag', 'awb', 'bosch', 'bulex', 'cointra', 'daalderop', 'elco', 'ferroli', 'intergas', 'junkers', 'nefit', 'remeha', 'truma', 'vaillant', 'wagaparts', 'worcester', 'alde', 'whirlpool'];
+  function splitsMerk(s) {
+    s = String(s || '').trim();
+    if (!s) return ['', ''];
+    const l = s.toLowerCase(), m = MERKEN.find((x) => l === x || l.indexOf(x + ' ') === 0);
+    const n = m ? m.length : (s.indexOf(' ') > 0 ? s.indexOf(' ') : s.length);
+    return [s.slice(0, n).trim(), s.slice(n).trim()];
+  }
+  // Gegevens van één toestel ('cv', 'kachel' of 'geiser'): eerst de relatie, anders het onderhoudscontract.
+  function toestelVoor(info, soort, kavel) {
+    const uit = { merk: info[soort + 'Merk'] || '', serie: info[soort + 'Serie'] || '', bouwjaar: info[soort + 'Bouwjaar'] || '' };
+    if (uit.merk || uit.serie) return uit;
+    let delen = (info.onderdelen || []).filter((d) => d.soort === soort);
+    const kv = String(kavel || '').trim().toLowerCase();
+    if (delen.length > 1 && kv) delen = delen.filter((d) => String(d.kavel || '').trim().toLowerCase() === kv || (' ' + d.adres + ' ').toLowerCase().indexOf(' ' + kv + ' ') >= 0);
+    if (delen.length !== 1) return uit; // niet zeker welk toestel: leeg laten
+    return { merk: delen[0].oms, serie: delen[0].serie, bouwjaar: delen[0].bouwjaar };
+  }
+  // Vult één veld als het leeg is of nog de waarde heeft die de app er eerder zelf in zette.
+  function vulAuto(auto, key, nieuw, huidig, zet) {
+    nieuw = String(nieuw || '').trim(); huidig = String(huidig || '').trim();
+    if (huidig && huidig !== auto[key]) return false;
+    if (!nieuw && !auto[key]) return false;
+    if (nieuw === huidig) { if (nieuw) auto[key] = nieuw; return false; }
+    zet(nieuw);
+    if (nieuw) auto[key] = nieuw; else delete auto[key];
+    return nieuw ? 1 : -1; // 1 = ingevuld, -1 = leeggemaakt
+  }
+  function soortToestel(beurt) { return /kachel/i.test(beurt || '') ? 'kachel' : /geiser/i.test(beurt || '') ? 'geiser' : 'cv'; }
+  function gasKeus(g, keuzes) { const l = String(g || '').toLowerCase(); return keuzes.find((k) => l && (l.indexOf(k.toLowerCase().slice(0, 5)) >= 0)) || ''; }
+
+  // Formulier onderhoud ketel / gasdichtheid invullen met de opgehaalde gegevens. Geeft de ingevulde velden terug.
+  function vulFormTechniek(soort) {
+    const f = fm[soort], info = f.info;
+    if (!info) return [];
+    f.auto = f.auto || {};
+    const gevuld = [];
+    let anders = false;
+    const vul = (k, w, naam) => { const r = vulAuto(f.auto, k, w, f.v[k], (x) => zetVeld(soort, k, x)); if (r) anders = true; if (r > 0) gevuld.push(naam); };
+    if (soort === 'ketel') {
+      vul('locatie', info.park, 'locatie');
+      vul('kavel', info.kavel, 'kavel');
+      const t = toestelVoor(info, soortToestel(f.v.soort), f.v.kavel || info.kavel);
+      vul('toestel', t.merk, 'merk/type');
+      vul('serie', [t.serie, t.bouwjaar].filter(Boolean).join(' / '), t.serie && t.bouwjaar ? 'serienummer/bouwjaar' : t.serie ? 'serienummer' : 'bouwjaar');
+      vul('gassoort', gasKeus(info.gassoort, ['aardgas', 'propaangas']), 'gassoort');
+    } else {
+      vul('locatie', [info.park, info.kavel ? 'kavel ' + info.kavel : ''].filter(Boolean).join(', '), 'locatie');
+    }
+    if (anders) { bewaarForm(soort); tekenFormDelen(soort); }
+    return gevuld;
+  }
+  // Keuring stacaravan / chalet invullen.
+  function vulKrTechniek() {
+    const info = kr.info;
+    if (!info) return [];
+    kr.auto = kr.auto || {};
+    const gevuld = [];
+    let anders = false;
+    const telt = (r, naam) => { if (r) anders = true; if (r > 0) gevuld.push(naam); };
+    const kop = (k, w, naam) => telt(vulAuto(kr.auto, 'kop.' + k, w, $('kr_' + k).value, (x) => { $('kr_' + k).value = x; kr.kop[k] = x; }), naam);
+    const rij = (nr, w, naam) => telt(vulAuto(kr.auto, 't.' + nr, w, kr.t[nr], (x) => { kr.t[nr] = x; }), naam);
+    kop('merk', info.chaletMerk, 'merk chalet');
+    kop('chassis', info.chassis, 'chassisnr.');
+    kop('park', info.park, 'park');
+    kop('plaats', info.kavel, 'plaatsnr.');
+    const kv = $('kr_plaats').value || info.kavel;
+    [['cv', '6.2', 'a', 'b', 'c', 'cv-ketel'], ['geiser', '6.3', 'a', 'b', 'c', 'geiser'], ['kachel', '6.3', 'f', 'g', 'h', 'kachel']].forEach(([s, n, a, b, c, naam]) => {
+      const t = toestelVoor(info, s, kv), [merk, type] = splitsMerk(t.merk);
+      const voor = gevuld.length;
+      rij(n + a, merk, naam); rij(n + b, type, naam); rij(n + c, t.bouwjaar, naam);
+      gevuld.splice(voor + 1);
+    });
+    const g = gasKeus(info.gassoort, ['Aardgas', 'Propaan']);
+    telt(vulAuto(kr.auto, 'w.5.1', g, kr.w['5.1'], (x) => { kr.w['5.1'] = x; }), 'gassoort');
+    if (anders) { const y = window.scrollY; bewaarKeuring(); tekenKeuring(); window.scrollTo(0, y); }
+    return gevuld;
+  }
+  let techVraag = 0;
+  async function haalTechniek(soort, naam, adres, kavel) {
+    naam = String(naam || '').trim();
+    const nr = ++techVraag;
+    const doel = soort === 'caravan' ? kr : fm[soort];
+    if (!doel) return;
+    if (!naam) { doel.info = null; return; }
+    const r = await api(metSleutel({ actie: 'klantInfo', naam: naam, adres: adres || '', kavel: kavel || '' }), true);
+    if (nr !== techVraag || !r || !r.ok) return; // server kent dit nog niet of geen verbinding: niets doen
+    const info = r.info || null;
+    if (info && info.dubbel) { doel.info = null; toast('Er staan ' + info.dubbel + ' klanten met deze naam in Bouwmakers. Kies het adres of vul merk/type zelf in.'); return; }
+    // Geen gegevens voor deze klant: wat de app eerder (voor een andere klant) invulde weer leegmaken.
+    doel.info = info || { onderdelen: [] };
+    const gevuld = soort === 'caravan' ? vulKrTechniek() : vulFormTechniek(soort);
+    if (!info) { doel.info = null; return; }
+    if (gevuld.length) toast('✔ Uit Bouwmakers ingevuld: ' + gevuld.filter((x, i, a) => a.indexOf(x) === i).join(', ') + '. Controleer even.');
   }
 
   // handtekening op een canvas
@@ -1269,7 +1370,7 @@
             const mt = MEETAPP[t.value.trim().toLowerCase()];
             if (mt) { zetVeld(soort, 'drukmeter', mt[0]); zetVeld(soort, 'rookgasmeter', mt[1]); }
           }
-          if (t.dataset.fv === (soort === 'ketel' ? 'klant' : 'naam')) zoekFmKlant(soort, t.value);
+          if (t.dataset.fv === (soort === 'ketel' ? 'klant' : 'naam')) { fm[soort].info = null; zoekFmKlant(soort, t.value); }
         } else if (t.dataset.fm !== undefined) {
           fm[soort].m[t.dataset.fm] = t.value;
           t.closest('.krrij').classList.toggle('klaar', !!t.value);
@@ -1280,7 +1381,10 @@
         const f = fm[soort];
         const kb = e.target.closest('[data-fkeus]'), cb = e.target.closest('[data-fc]'), ab = e.target.closest('[data-fallesgoed]');
         const wb = e.target.closest('[data-fwo]'), ww = e.target.closest('[data-fwoweg]'), fb = e.target.closest('[data-ffoto]'), kl = e.target.closest('[data-fklant]');
-        if (kb) { const k = kb.dataset.fkeus; f.v[k] = f.v[k] === kb.dataset.waarde ? '' : kb.dataset.waarde; }
+        if (kb) {
+          const k = kb.dataset.fkeus; f.v[k] = f.v[k] === kb.dataset.waarde ? '' : kb.dataset.waarde;
+          if (k === 'soort' && f.info) vulFormTechniek(soort);
+        }
         else if (cb) { const g = cb.dataset.fc, i = cb.dataset.i; f[g][i] = f[g][i] === cb.dataset.waarde ? '' : cb.dataset.waarde; }
         else if (ab) { FORM.ketel.controles.forEach((o, i) => { if (!f.c[i]) f.c[i] = 'Akkoord'; }); FORM.ketel.slot.forEach((o, i) => { if (!f.s[i]) f.s[i] = 'Akkoord'; }); }
         else if (wb) {
@@ -1288,10 +1392,11 @@
           if (!w) return;
           f.wo = { id: w.id, nr: w.nr, klant: w.klant, titel: w.titel };
           vulUitWo(soort, w);
+          haalTechniek(soort, w.klant, w.adres, ((w.titel || '').match(/kavel\s*:?\s*([\w-]+)/i) || [])[1]);
           $(p + 'WoZoek').value = ''; $(p + 'WoKeuze').innerHTML = '';
         } else if (ww) { f.wo = null; }
         else if (fb) { f.fotos.splice(Number(fb.dataset.ffoto), 1); }
-        else if (kl) { vulUitKlant(soort, fmKlanten[Number(kl.dataset.fklant)]); $(p + 'KlantKeuze').hidden = true; return; }
+        else if (kl) { const k = fmKlanten[Number(kl.dataset.fklant)]; vulUitKlant(soort, k); $(p + 'KlantKeuze').hidden = true; haalTechniek(soort, k[0], k[3]); return; }
         else return;
         const y = window.scrollY;
         bewaarForm(soort);

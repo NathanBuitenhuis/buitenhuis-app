@@ -48,11 +48,57 @@ window.BuitenhuisSync = (function () {
       tel: r.mobile_phone || r.telephone || '', adres: r.street || r.address || '',
       postcode: r.zip_code || r.zipcode || '', plaats: r.city || '',
     }));
+    werkorders.relaties = rel;
     return wos.filter((w) => OPEN_STATUSSEN.indexOf(String(w.status)) >= 0).map((w) => ({
       id: w.id, nr: w.document_number, titel: (w.description || w.title || '').slice(0, 120), klant: naam[w.relation_id] || '',
       adres: w.address || '', plaats: w.city || '', status: w.status, mensen: String(w.employees || '').replace(/<[^>]+>/g, ''),
       start: (w.start_date || '').slice(0, 10), project: w.project_id, email: mail[w.relation_id] || '',
     }));
+  }
+
+  // Technische gegevens per klant (tabblad Techniek bij de relatie + contract service onderdelen),
+  // om keuringsformulieren in de app automatisch in te vullen. Vrije velden (customfield_N) van Bouwmakers:
+  const TECH_CF = {
+    park: 62, kavel: 63, gassoort: 43,
+    cvMerk: 41, cvSerie: 39, cvBouwjaar: 40, kachelMerk: 54, kachelSerie: 57, kachelBouwjaar: 55,
+    geiserMerk: 51, geiserSerie: 53, geiserBouwjaar: 52,
+    chaletMerk: 49, chassis: 70, chaletBouwjaar: 56, uitvoering: 50,
+  }; // sleutelkluiscode/sleutelinfo (60/59) gaan bewust niet mee
+  const schoon = (x) => String(x == null ? '' : x).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  function soortOnderdeel(p) {
+    // service_part: 1 = CV ketel, 5 = geiser (Wagaparts, Cointra), 3 = kachel/combinatie
+    const t = (schoon(p.service_part_name) + ' ' + schoon(p.description)).toLowerCase();
+    if (String(p.service_part) === '1') return 'cv';
+    if (String(p.service_part) === '5' || /geiser/.test(t) && !/kachel/.test(t)) return 'geiser';
+    if (/kachel|haard/.test(t)) return 'kachel';
+    if (/ketel|cv/.test(t) || String(p.service_part) === '1') return 'cv';
+    return 'overig';
+  }
+  async function techniek(rel) {
+    rel = rel || werkorders.relaties || await grid('relations_index');
+    const [delen, diensten] = await Promise.all([grid('contractserviceparts_index'), grid('contractservices_index')]);
+    // onderdeel -> relatie: contractdienst heeft project_id + relation_id; onderdeel heeft project_id
+    const relVanProject = {};
+    diensten.forEach((d) => { if (d.project_id && d.relation_id) relVanProject[String(d.project_id)] = String(d.relation_id); });
+    const perRel = {};
+    delen.forEach((p) => {
+      const r = relVanProject[String(p.project_id)];
+      if (!r || !schoon(p.description)) return;
+      (perRel[r] = perRel[r] || []).push({
+        soort: soortOnderdeel(p), oms: schoon(p.description), bouwjaar: schoon(p.customfield_4), serie: schoon(p.customfield_16),
+        kavel: schoon(p.customfield_28), adres: schoon(p.address), plaats: schoon(p.city),
+      });
+    });
+    return rel.map((r) => {
+      const k = { id: String(r.id), naam: schoon(r.name || r.company_name), adres: schoon(r.street || r.address), postcode: schoon(r.zip_code || r.zipcode), plaats: schoon(r.city) };
+      Object.keys(TECH_CF).forEach((v) => { k[v] = schoon(r['customfield_' + TECH_CF[v]]); });
+      // Parkgegevens = "Plaats - Park - Adres park"
+      const pk = k.park.split(/\s+-\s+/);
+      if (pk.length >= 3) { k.parkplaats = pk[0]; k.park = pk.slice(1, -1).join(' - '); k.parkadres = pk[pk.length - 1]; }
+      else if (pk.length === 2) { k.parkplaats = pk[0]; k.park = pk[1]; }
+      k.onderdelen = perRel[k.id] || [];
+      return k;
+    }).filter((k) => k.naam && (k.onderdelen.length || Object.keys(TECH_CF).some((v) => k[v])));
   }
 
   // Planning uit de resource planning: gisteren t/m twee weken vooruit, alleen klussen (geen verlof).
@@ -316,6 +362,13 @@ window.BuitenhuisSync = (function () {
       log.push(werkorders.klanten.length + ' klanten naar de app');
     }
 
+    // 1a. technische gegevens per klant (voor keuringsformulieren)
+    try {
+      const tech = await techniek(werkorders.relaties);
+      await naarApp(cfg, { actie: 'techniek', rijen: tech });
+      log.push(tech.length + ' klanten met technische gegevens naar de app');
+    } catch (e) { log.push('Techniek niet gelukt: ' + e.message); }
+
     // 1b. planning
     const plan = await planning(wos);
     await naarApp(cfg, { actie: 'planning', rijen: plan });
@@ -354,5 +407,5 @@ window.BuitenhuisSync = (function () {
     return log;
   }
 
-  return { run, werkorders, planning, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, isoWeek };
+  return { run, werkorders, techniek, planning, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, isoWeek };
 })();

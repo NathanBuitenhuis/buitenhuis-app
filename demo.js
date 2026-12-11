@@ -213,6 +213,12 @@
       const q = String(req.q || '').toLowerCase();
       return { ok: true, klanten: [['Buitenhuis', 'info@buitenhuisrecreatietechniek.nl', '', 'Wilmersdorf 14', '7327 AC Apeldoorn'], ['Jansen', 'jansen@example.nl', '06 12345678', 'Dorpsstraat 1', '1234 AB Ergens']].filter((k) => k[0].toLowerCase().indexOf(q) >= 0) };
     }
+    if (req.actie === 'klantInfo') {
+      if (String(req.naam || '').toLowerCase() !== 'jansen') return { ok: true, info: null };
+      return { ok: true, info: { naam: 'Jansen', park: 'Het Lorkenbos', parkplaats: 'Otterlo', kavel: '17a', gassoort: 'Propaangas',
+        cvMerk: 'Remeha Tzerra ACE 24 C', cvSerie: '173849', cvBouwjaar: '2022', geiserMerk: '', kachelMerk: 'Truma S 3004', kachelBouwjaar: '2015',
+        chaletMerk: 'Atlas Chorus 5', chassis: '', onderdelen: [{ soort: 'geiser', oms: 'Cointra 6 liter', bouwjaar: '2019', serie: 'C6-12345', kavel: '17a' }] } };
+    }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);
       if (!String(req.werk || '').trim()) return { ok: false, fout: 'Vul in wat je gedaan hebt.' };
