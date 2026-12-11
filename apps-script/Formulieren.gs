@@ -20,7 +20,7 @@
 
 var FORM_MAP = 'Buitenhuis formulieren';
 var FORM_TAB = 'Formulieren';
-var FORM_LOGO = 'https://nathanbuitenhuis06-dot.github.io/buitenhuis-app/icons/logo-pdf.png';
+var FORM_LOGO = 'https://nathanbuitenhuis.github.io/buitenhuis-app/icons/logo-pdf.png';
 var GD_START = 5346;
 var FORM_SOORTEN = {
   ketel: { titel: 'Opleverrapportage onderhoud ketel', map: 'Opleverrapportage onderhoud ketel' },
