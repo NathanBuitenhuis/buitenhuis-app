@@ -798,13 +798,48 @@
     bewaar(); zichtbaar(); voorbeeld();
   }
 
+  /* ---------- foto van schets of opname -> AI vult de velden ---------- */
+  function verklein(bestand) {
+    return new Promise((ok, nee) => {
+      const rd = new FileReader(), img = new Image();   // data-URL: de CSP staat geen blob: toe
+      img.onload = () => {
+        const s = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        ok(c.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = () => nee(new Error('foto'));
+      rd.onload = () => { img.src = rd.result; }; rd.onerror = () => nee(new Error('foto'));
+      rd.readAsDataURL(bestand);
+    });
+  }
+  async function fotoGekozen() {
+    const lijst = Array.from($('btFotoIn').files || []).slice(0, 4); $('btFotoIn').value = '';
+    if (!lijst.length) return;
+    let fotos;
+    try { fotos = await Promise.all(lijst.map(verklein)); } catch (e) { BH().toast('Foto openen lukte niet'); return; }
+    $('btFotoTip').hidden = false; $('btFotoTip').textContent = 'Foto wordt gelezen… (duurt ongeveer 20 seconden)';
+    const r = await BH().api(BH().metSleutel({ actie: 'bouwtekeningFoto', fotos: fotos }));
+    if (!r || !r.ok) { $('btFotoTip').textContent = (r && r.fout) || 'Foto uitlezen lukte niet.'; return; }
+    const v = r.velden || {}; let n = 0;
+    Object.keys(v).forEach((k) => {
+      const el = $('bt' + k); if (!el || VELDEN.indexOf(k) < 0) return;
+      if (el.tagName === 'SELECT' && !Array.from(el.options).some((o) => o.value === v[k])) return;
+      el.value = v[k]; n++;
+    });
+    bewaar(); zichtbaar(); voorbeeld();
+    $('btFotoTip').textContent = n + ' velden ingevuld uit de foto. Controleer ze even.' + (r.navragen && r.navragen.length ? ' Niet goed leesbaar: ' + r.navragen.join('; ') + '.' : '');
+  }
+
   let gestart = false;
   async function open() {
     if (!gestart) {
       gestart = true;
       herstel(); zichtbaar();
-      $('schermTekening').addEventListener('input', (e) => { if (e.target.id === 'btEmail' || e.target.id === 'btBericht') return; bewaar(); zichtbaar(); voorbeeld(); });
-      $('schermTekening').addEventListener('change', () => { bewaar(); zichtbaar(); voorbeeld(); });
+      $('schermTekening').addEventListener('input', (e) => { if (e.target.id === 'btEmail' || e.target.id === 'btBericht' || e.target.id === 'btFotoIn') return; bewaar(); zichtbaar(); voorbeeld(); });
+      $('schermTekening').addEventListener('change', (e) => { if (e.target.id === 'btFotoIn') return; bewaar(); zichtbaar(); voorbeeld(); });
+      $('btFoto').addEventListener('click', () => $('btFotoIn').click());
+      $('btFotoIn').addEventListener('change', fotoGekozen);
       $('btDownload').addEventListener('click', download);
       $('btMail').addEventListener('click', mail);
       $('btLeeg').addEventListener('click', () => { if (confirmLeeg()) leeg(); });
