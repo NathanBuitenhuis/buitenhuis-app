@@ -191,6 +191,11 @@
       scans.push(s);
       return { ok: true, melding: 'Scan ontvangen', scan: s };
     }
+    if (req.actie === 'bouwtekening') {
+      if (m.rol === 'monteur') return { ok: false, fout: 'Bouwtekeningen zijn alleen voor kantoor.' };
+      await wacht(700); window.LAATSTE_TEKENING = req;
+      return { ok: true, melding: 'Testversie: niet echt gemaild naar ' + req.email };
+    }
     if (req.actie === 'navragenDoc') return { ok: false, fout: 'In de testversie is er geen Google Doc.' };
     if (req.actie === 'syncStatus') return { ok: true, sync: { online: false, gezien: '', laatste: '', gevraagd: demoSync } };
     if (req.actie === 'syncNu') { demoSync = new Date().toTimeString().slice(0, 5); return { ok: true, melding: 'Sync gevraagd (testversie: er gebeurt niets).', sync: { online: false, gevraagd: demoSync } }; }
