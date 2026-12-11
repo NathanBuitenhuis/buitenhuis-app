@@ -191,6 +191,10 @@
       scans.push(s);
       return { ok: true, melding: 'Scan ontvangen', scan: s };
     }
+    if (req.actie === 'bouwtekeningFoto') {
+      await wacht(900);
+      return { ok: true, velden: { Lengte: '2980', Breedte: '2000', Hoogte: '2830', Chalet: 'achter', DeurWand: 'links', Dak: 'plat-epdm', Roosters: '2' }, navragen: ['Testversie: verzonnen maten'] };
+    }
     if (req.actie === 'bouwtekening') {
       if (m.rol === 'monteur') return { ok: false, fout: 'Bouwtekeningen zijn alleen voor kantoor.' };
       await wacht(700); window.LAATSTE_TEKENING = req;
