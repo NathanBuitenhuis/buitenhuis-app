@@ -19,7 +19,8 @@
  *
  * Veiligheid: elke beheer-actie wordt hier op de server gecontroleerd. De beheerder logt
  * in de Beheer-tab opnieuw in met eigen naam + pincode; dat geeft een beheer-sleutel die
- * 2 uur geldig is (alleen in het geheugen van de app). Na 5 foute pogingen 15 min dicht.
+ * 2 uur geldig is (alleen in het geheugen van de app). Na 5 foute pogingen 15 min dicht,
+ * na 10 binnen 6 uur 6 uur dicht, en na 20 foute beheer-pogingen (alle namen samen) 10 min dicht.
  */
 
 var BEHEER_STANDAARD = ['Nathan Buitenhuis', 'Erik-Jan'];
@@ -69,22 +70,35 @@ function beheerIsBeheerder_(naam) {
 
 function beheerLogin_(req) {
   var naam = String(req.naam || '').trim(), pin = String(req.pin || '').trim();
-  var cache = CacheService.getScriptCache(), slotKey = 'beheerslot_' + beheerNorm_(naam);
-  var fouten = Number(cache.get(slotKey) || 0);
-  if (fouten >= 5) return { ok: false, fout: 'Te vaak fout. Probeer het over 15 minuten opnieuw.' };
-  var fout = function () { cache.put(slotKey, String(fouten + 1), 900); return { ok: false, fout: 'Naam of pincode klopt niet, of je bent geen beheerder.' }; };
-  if (!naam || !pin || !beheerIsBeheerder_(naam)) return fout();
+  var cache = CacheService.getScriptCache();
+  // Teller op de echte naam uit de lijst, zodat "Nathan" en "Nathan Buitenhuis" niet elk eigen pogingen krijgen.
+  var vast = beheerLijst_().filter(function (b) { var n = beheerNorm_(naam); return n && (beheerNorm_(b) === n || beheerNorm_(b.split(' ')[0]) === n); })[0];
+  var k = beheerNorm_(vast || naam).slice(0, 40);
+  var kortKey = 'beheerslot_' + k, dagKey = 'beheerdag_' + k, globKey = 'beheerslot_globaal';
+  var kort = Number(cache.get(kortKey) || 0), dag = Number(cache.get(dagKey) || 0), glob = Number(cache.get(globKey) || 0);
+  if (glob >= 20) return { ok: false, fout: 'Beheer-inloggen is even geblokkeerd. Probeer het over 10 minuten opnieuw.' };
+  if (dag >= 10) return { ok: false, fout: 'Te vaak fout. Beheer is voor deze naam 6 uur dicht.' };
+  if (kort >= 5) return { ok: false, fout: 'Te vaak fout. Probeer het over 15 minuten opnieuw.' };
+  var fout = function () {
+    cache.put(kortKey, String(kort + 1), 900);
+    cache.put(dagKey, String(dag + 1), 21600);
+    cache.put(globKey, String(glob + 1), 600);
+    Utilities.sleep(800);
+    return { ok: false, fout: 'Naam of pincode klopt niet, of je bent geen beheerder.' };
+  };
+  if (!naam || !pin || !vast) return fout();
   var t = beheerTabel_(beheerMwBlad_());
   var ni = beheerKolom_(t.kop, BEHEER_NAAM_KOLOM), pi = beheerKolom_(t.kop, BEHEER_PIN_KOLOM);
   if (ni < 0 || pi < 0) return { ok: false, fout: 'Kolom naam of pincode niet gevonden in tabblad "' + t.blad.getName() + '".' };
-  var rij = t.rijen.filter(function (r) { return beheerNorm_(r[ni]) === beheerNorm_(naam); })[0];
+  var rij = t.rijen.filter(function (r) { var n = beheerNorm_(r[ni]); return n === beheerNorm_(naam) || n === beheerNorm_(vast); })[0];
   if (!rij) return fout();
   var opgeslagen = String(rij[pi]).trim();
   if (beheerLijktHash_(opgeslagen)) return { ok: false, fout: 'Pincodes zijn versleuteld opgeslagen; Beheer.gs moet daarop aangepast worden.' };
-  if (opgeslagen !== pin && !(/^\d+$/.test(pin) && /^\d+$/.test(opgeslagen) && Number(opgeslagen) === Number(pin))) return fout();
-  cache.remove(slotKey);
+  if (!opgeslagen || (opgeslagen !== pin && !(/^\d+$/.test(pin) && /^\d+$/.test(opgeslagen) && Number(opgeslagen) === Number(pin)))) return fout();
+  cache.remove(kortKey); cache.remove(dagKey);
   var sleutel = Utilities.getUuid() + Utilities.getUuid();
   cache.put('beheer_' + sleutel, String(rij[ni]), 7200);
+  console.log('Beheer: ' + String(rij[ni]) + ' ingelogd');
   return { ok: true, beheerSleutel: sleutel, naam: String(rij[ni]) };
 }
 function beheerWie_(sleutel) {
