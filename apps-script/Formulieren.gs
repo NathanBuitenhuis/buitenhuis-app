@@ -150,10 +150,10 @@ function formulierPdf_(req, wie, kantoor) {
   return { ok: false, fout: 'Niet gevonden' };
 }
 
-/* ---------- mailen naar de klant (via verstuurMail_ uit Code.gs, vanaf info@) ---------- */
+/* ---------- mailen naar de klant (via verstuurMail_ uit Code.gs: Google, antwoord naar info@) ---------- */
 var FORM_EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i;
 function formMailAan_() {
-  return typeof verstuurMail_ === 'function' && !!PropertiesService.getScriptProperties().getProperty('MS_REFRESH');
+  return typeof verstuurMail_ === 'function';
 }
 
 function formulierMail_(req, wie, kantoor) {
