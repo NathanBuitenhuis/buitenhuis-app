@@ -113,6 +113,7 @@
   <!-- Opname (voor een offerte) -->
   <main id="schermOpname" class="scherm" hidden>
     <h1>Nieuwe opname</h1>
+    <button id="knopScanOpen" class="tweede scanopen" hidden>📄 Papieren opnames scannen</button>
     <p class="uitleg">Voor een klus waar kantoor een offerte van maakt. Vertel gewoon wat je ziet, de app zet het netjes op een rij.</p>
 
     <section class="blok">
@@ -180,6 +181,13 @@
 
   <!-- Keuring stacaravan / chalet -->
   <main id="schermKeuring" class="scherm breed" hidden>
+    <div class="krsoort" id="krSoort">
+      <button data-soort="caravan" class="aan">Stacaravan / chalet</button>
+      <button data-soort="ketel">Onderhoud ketel</button>
+      <button data-soort="gasdicht">Gasdichtheid</button>
+    </div>
+
+    <div id="krDeelCaravan">
     <h1>Keuring stacaravan / chalet</h1>
     <p class="uitleg">Onderhouds- en keuringschecklist. Tik per onderdeel op het juiste vakje. Alles wordt tussendoor bewaard.</p>
     <div id="krTeller" class="krteller">0 afgevinkt</div>
@@ -202,6 +210,12 @@
     </section>
 
     <section class="blok">
+      <h2>Foto's</h2>
+      <div id="krFotoLijst" class="fotos"></div>
+      <label class="tweede fotoknop">📷 Foto maken of kiezen<input id="krFotoIn" type="file" accept="image/*" multiple hidden></label>
+    </section>
+
+    <section class="blok">
       <h2>Eindresultaat</h2>
       <div class="keus2" id="krEind">
         <button class="keusknop krgoed" data-eind="Goedgekeurd">✔ Goedgekeurd</button>
@@ -219,6 +233,86 @@
 
     <h2>Verstuurde keuringen</h2>
     <div id="krLijst"></div>
+    </div>
+
+    <!-- Opleverrapportage onderhoud ketel (Werkbon gasverbrandingstoestel V2406-2) -->
+    <div id="krDeelKetel" hidden>
+      <h1>Opleverrapportage onderhoud ketel</h1>
+      <p class="uitleg">Opleverings- en beproevingsrapport gasverbrandingstoestel. Invullen bij elke onderhoudsbeurt aan ketel, kachel of geiser en bij inbedrijfname van een ketel. Alles wordt tussendoor bewaard.</p>
+      <section class="blok">
+        <h2>Gegevens</h2>
+        <input id="fkWoZoek" class="zoek" type="search" placeholder="Werkorder zoeken om in te vullen (mag)">
+        <div id="fkWoKeuze" class="keuzes"></div>
+        <div id="fkWoGekozen" class="opgekozen" hidden></div>
+        <div id="fkVelden" class="krvelden"></div>
+      </section>
+      <section class="blok">
+        <div class="krkop"><h2>Controle</h2><button class="tekstknop" data-fallesgoed="ketel">Alles akkoord</button></div>
+        <div id="fkControles"></div>
+      </section>
+      <section class="blok">
+        <h2>Metingen</h2>
+        <div id="fkMetingen"></div>
+      </section>
+      <section class="blok">
+        <h2>Opmerking</h2>
+        <button id="knopFkSpreek" class="keusknop klein"><span>🎤</span>Inspreken</button>
+        <p id="fkTip" class="tip" hidden></p>
+        <textarea id="fk_opmerking" rows="4" placeholder="Opmerkingen, gebreken, advies"></textarea>
+        <div id="fkSlot"></div>
+      </section>
+      <section class="blok">
+        <h2>Opleveringsfoto's</h2>
+        <div id="fkFotoLijst" class="fotos"></div>
+        <label class="tweede fotoknop">📷 Foto maken of kiezen<input id="fkFotoIn" type="file" accept="image/*" multiple hidden></label>
+      </section>
+      <section class="blok">
+        <h2>Paraaf technicus</h2>
+        <canvas id="fkTeken" class="teken"></canvas>
+        <div class="tekenonder"><span class="klein">Mag leeg blijven.</span><button id="fkTekenWis" class="tekstknop">Wissen</button></div>
+      </section>
+      <button id="knopFkMail" class="hoofdknop">✉ Versturen en PDF mailen naar klant</button>
+      <p id="fkMailTip" class="tip midden" hidden>Mailen vanaf info@ wordt nog gekoppeld. Versturen zonder mail kan wel.</p>
+      <button id="knopFkVerstuur" class="hoofdknop groen">Rapport versturen (zonder mail)</button>
+      <button id="knopFkNieuw" class="tekstknop midden">Leeg formulier beginnen</button>
+    </div>
+
+    <!-- Verklaring van gasdichtheid (BASISBESTAND Gasdichtheidsverklaring) -->
+    <div id="krDeelGas" hidden>
+      <h1>Gasdichtheidsverklaring</h1>
+      <p class="uitleg">Verklaring van gasdichtheid na een gaskeuring. Het nummer krijgt de verklaring bij het versturen.</p>
+      <section class="blok">
+        <h2>Gegevens</h2>
+        <input id="fgWoZoek" class="zoek" type="search" placeholder="Werkorder zoeken om in te vullen (mag)">
+        <div id="fgWoKeuze" class="keuzes"></div>
+        <div id="fgWoGekozen" class="opgekozen" hidden></div>
+        <div id="fgVelden" class="krvelden"></div>
+      </section>
+      <section class="blok">
+        <h2>Verklaring</h2>
+        <p id="fgTekst" class="fgtekst"></p>
+        <div id="fgOnder" class="krvelden"></div>
+      </section>
+      <section class="blok">
+        <h2>Foto's</h2>
+        <div id="fgFotoLijst" class="fotos"></div>
+        <label class="tweede fotoknop">📷 Foto maken of kiezen<input id="fgFotoIn" type="file" accept="image/*" multiple hidden></label>
+      </section>
+      <section class="blok">
+        <h2>Paraaf / handtekening</h2>
+        <canvas id="fgTeken" class="teken"></canvas>
+        <div class="tekenonder"><span class="klein">Verplicht.</span><button id="fgTekenWis" class="tekstknop">Wissen</button></div>
+      </section>
+      <button id="knopFgMail" class="hoofdknop">✉ Versturen en PDF mailen naar klant</button>
+      <p id="fgMailTip" class="tip midden" hidden>Mailen vanaf info@ wordt nog gekoppeld. Versturen zonder mail kan wel.</p>
+      <button id="knopFgVerstuur" class="hoofdknop groen">Verklaring versturen (zonder mail)</button>
+      <button id="knopFgNieuw" class="tekstknop midden">Leeg formulier beginnen</button>
+    </div>
+
+    <div id="fmDeelLijst" hidden>
+      <h2>Verstuurde formulieren</h2>
+      <div id="fmLijst"></div>
+    </div>
   </main>
 
   <!-- Mijn bus -->
@@ -272,6 +366,79 @@
     </div>
   </main>
 
+  <!-- Beheer (alleen beheerders; server controleert) -->
+  <main id="schermBeheer" class="scherm" hidden>
+    <h1>Beheer</h1>
+    <div id="bhLogin">
+      <p class="uitleg">Bevestig met je eigen pincode. Alleen beheerders komen hier in.</p>
+      <label>Pincode<input id="bhPin" inputmode="numeric" type="password" autocomplete="off" maxlength="6"></label>
+      <button id="bhKnopLogin" class="hoofdknop">Doorgaan</button>
+      <p id="bhFout" class="fout" hidden></p>
+    </div>
+    <div id="bhInhoud" hidden>
+      <div id="bhDelen" class="bhdelen">
+        <button class="keuze" data-deel="mw">🔑 Inloggegevens</button>
+        <button class="keuze" data-deel="plan">📅 Planning</button>
+      </div>
+      <div id="bhForm" class="formulier" hidden>
+        <h2 id="bhFormKop">Wijzigen</h2>
+        <div id="bhVelden"></div>
+        <button id="bhOpslaan" class="hoofdknop">Opslaan</button>
+        <button id="bhAnnuleer" class="tweede">Annuleren</button>
+        <button id="bhTerug" class="tweede" hidden>↩ Terug naar Bouwmakers</button>
+        <button id="bhWeg" class="tekstknop midden bhweg" hidden>Verwijderen</button>
+      </div>
+      <div id="bhMw">
+        <p id="bhMwTip" class="waarschuwing" hidden>De pincodes zijn <b>versleuteld</b> opgeslagen. Die kun je niet terugzien.</p>
+        <div id="bhMwLijst"></div>
+        <button id="bhMwNieuw" class="tweede">+ Nieuwe medewerker</button>
+      </div>
+      <div id="bhPlan">
+ <p class="uitleg">Wijzigingen hier blijven staan, ook na de sync uit Bouwmakers. In Bouwmakers zelf verandert er niets.</p>
+        <input id="bhPlanZoek" class="zoek" type="search" placeholder="Zoek op naam, klant of werkorder">
+        <button id="bhPlanNieuw" class="tweede">+ Nieuwe planningsregel</button>
+        <div id="bhPlanLijst"></div>
+      </div>
+      <button id="bhVernieuw" class="tekstknop midden">Opnieuw laden</button>
+    </div>
+  </main>
+
+  <!-- Papieren opnames scannen (alleen kantoor, tussenoplossing; los van de digitale opname) -->
+  <main id="schermScan" class="scherm" hidden>
+    <h1>Opnames scannen</h1>
+    <p class="uitleg">Scan de ingeleverde papieren opnames. Per opname één kaartje, met zoveel pagina's als nodig. Het W-nummer leest de app zelf van het papier.</p>
+    <div id="scStapel"></div>
+    <button id="scNieuw" class="tweede">+ Volgende opname</button>
+    <button id="scVerstuur" class="hoofdknop groen">Alles versturen</button>
+    <p id="scVoortgang" class="tip" hidden></p>
+
+    <section class="blok scsync">
+      <h2>Naar Bouwmakers</h2>
+      <p id="scSyncTekst" class="tip">Gaat vanzelf op werkdagen om 10:00 en 15:00.</p>
+      <button id="scSyncNu" class="tweede">🔄 Nu syncen</button>
+    </section>
+
+    <h2>Gescande opnames</h2>
+    <button id="scNavragen" class="tweede">📝 Navragen (Google Doc)</button>
+    <div id="scLijst"><div class="leeg">Lijst wordt geladen…</div></div>
+    <button id="scVernieuw" class="tekstknop midden">Opnieuw laden</button>
+    <input id="scCamera" type="file" accept="image/*" capture="environment" hidden>
+    <input id="scBestand" type="file" accept="image/*,application/pdf" multiple hidden>
+  </main>
+
+  <!-- Bijsnijden van een scan -->
+  <div id="scSnij" class="scsnij" hidden>
+    <div class="scsnijkop">Sleep de 4 hoeken naar de hoeken van het papier</div>
+    <div id="scSnijVak" class="scsnijvak"><canvas id="scSnijDoek"></canvas></div>
+    <div class="scsnijknoppen">
+      <button id="scSnijDraai" class="tweede">↻ Draaien</button>
+      <button id="scSnijHeel" class="tweede">Hele foto</button>
+      <label class="scsnijlook"><input id="scSnijLook" type="checkbox" checked> Scan-look</label>
+      <button id="scSnijTerug" class="tweede">Annuleren</button>
+      <button id="scSnijOk" class="hoofdknop">✓ Gebruiken</button>
+    </div>
+  </div>
+
   <!-- Artikel kiezen (venster) -->
   <div id="venster" class="venster" hidden>
     <div class="vensterbinnen">
@@ -281,14 +448,19 @@
     </div>
   </div>
 
+  <div id="meerMenu" class="meermenu" hidden>
+    <button data-tab="Keuring"><span>✅</span>Keuring</button>
+    <button data-tab="Bus"><span>🚐</span>Mijn bus</button>
+    <button data-tab="Scan" id="tabScan" hidden><span>📄</span>Opnames scannen</button>
+    <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
+    <button data-tab="Beheer" id="tabBeheer" hidden><span>🔐</span>Beheer</button>
+  </div>
   <nav id="tabs" class="tabs" hidden>
     <button data-tab="Planning" class="actief"><span>📅</span>Planning</button>
-    <button data-tab="Lijst"><span>📋</span>Werkorders</button>
     <button data-tab="Geboekt"><span>📝</span>Werkbonnen</button>
     <button data-tab="Opname"><span>🔎</span>Opname</button>
-    <button data-tab="Keuring"><span>✅</span>Keuring</button>
-    <button data-tab="Bus"><span>🚐</span>Bus</button>
-    <button data-tab="Voorraad" id="tabVoorraad" hidden><span>📦</span>Voorraad</button>
+    <button data-tab="Lijst"><span>📋</span>Werkorders</button>
+    <button id="tabMeer" data-meer="1"><span>☰</span>Meer</button>
   </nav>
 
   <div id="laden" class="laden" hidden><div class="spinner"></div></div>
@@ -296,6 +468,8 @@
 
   <script src="config.js"></script>
   <script src="demo.js"></script>
+  <script src="beheer.js"></script>
+  <script src="scan.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

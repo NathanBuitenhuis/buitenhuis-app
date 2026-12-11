@@ -36,6 +36,10 @@
   const werkbonnen = [];
   const opnames = [];
   const keuringen = [];
+  const formulieren = [];
+  const scans = [];
+  let demoSync = '';
+  let gasNr = 5346;
   const iso = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
   const PLAN = [
     { datum: iso(0), start: '08:00', eind: '10:00', mwId: '18', wie: 'Joas', wo: '1', nr: 'W-09001', klant: 'Voorbeeldpark', adres: 'Kavel 12, Apeldoorn', oms: 'Onderhoud cv-ketel, sleutel bij receptie' },
@@ -152,6 +156,58 @@
       keuringen.push({ email: req.kop.email || '', gemaild: req.mailen ? 'ja' : '', id: 'KR-' + keuringen.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, klant: req.kop.opdrachtgever || req.kop.park, plaats: req.kop.plaats, eind: req.eindresultaat, pdf: '' });
       window.LAATSTE_KEURING = req;
       return Object.assign(data(m), { melding: 'Keuring is opgeslagen' + (req.mailen ? ' en gemaild naar ' + req.kop.email : '') });
+    }
+    const kantoorFm = m.rol !== 'monteur';
+    if (req.actie === 'formulieren') return { ok: true, formulieren: formulieren.filter((f) => kantoorFm || f.wie === m.naam).slice().reverse() };
+    if (req.actie === 'formulierMail') {
+      const f = formulieren.find((x) => x.id === req.id);
+      if (!f) return { ok: false, fout: 'Niet gevonden' };
+      f.gemaild = 'ja'; f.email = req.email;
+      return { ok: true, melding: 'Gemaild naar ' + req.email, formulieren: formulieren.filter((x) => kantoorFm || x.wie === m.naam).slice().reverse() };
+    }
+    if (req.actie === 'formulier') {
+      const v = req.velden || {};
+      if (['ketel', 'gasdicht', 'fotos'].indexOf(req.soort) < 0) return { ok: false, fout: 'Onbekend formulier' };
+      if (req.soort === 'gasdicht' && !req.handtekening) return { ok: false, fout: 'Paraaf / handtekening ontbreekt.' };
+      if (req.mailen && !v.email) return { ok: false, fout: 'Vul het e-mailadres van de klant in om te mailen.' };
+      const nummer = req.soort === 'gasdicht' ? String(++gasNr) : '';
+      formulieren.push({ id: 'FM-' + formulieren.length, soort: req.soort, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam,
+        klant: v.klant || v.naam || '', locatie: [v.locatie, v.kavel].filter(Boolean).join(' '), nummer: nummer, titel: req.soort === 'ketel' ? v.soort : v.titel || '', fotos: (req.fotos || []).length, pdf: '' });
+      if (req.mailen && !v.email) return { ok: false, fout: 'Vul het e-mailadres van de klant in om te mailen.' };
+      formulieren[formulieren.length - 1].email = v.email || '';
+      formulieren[formulieren.length - 1].gemaild = req.mailen ? 'ja' : '';
+      window.LAATSTE_FORMULIER = req;
+      return { ok: true, melding: req.soort === 'gasdicht' ? 'Gasdichtheidsverklaring nr. ' + nummer + ' is opgeslagen' : req.soort === 'ketel' ? 'Opleverrapportage is opgeslagen' : "Foto's zijn opgeslagen", formulieren: formulieren.filter((f) => kantoorFm || f.wie === m.naam).slice().reverse() };
+    }
+    if (req.actie === 'scans') return m.rol === 'monteur' ? { ok: false, fout: 'Scannen is alleen voor kantoor.' } : { ok: true, scans: scans.slice().reverse() };
+    if (req.actie === 'scan') {
+      if (m.rol === 'monteur') return { ok: false, fout: 'Scannen is alleen voor kantoor.' };
+      if (req.deel < req.delen) return { ok: true, ontvangen: req.deel };
+      await wacht(900);
+      const w = WO.find((x) => x.id === req.werkorder) || WO[scans.length % WO.length];
+      const s = { id: req.scanId, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam,
+        werkorderId: w.id, werkorderNr: w.nr, klant: w.klant, notitie: req.notitie || '', paginas: req.aantal || 1, pdf: '', status: 'nieuw', offerte: '', opmerking: '',
+        uitgelezen: { werkorderNr: w.nr, klant: w.klant, adres: w.adres, omschrijving: 'Boiler vervangen door 80 liter, twee kogelkranen erbij.', materiaal: [{ oms: 'Boiler 80 liter', aantal: 1, eenheid: 'st' }, { oms: 'Kogelkraan 1/2"', aantal: 2, eenheid: 'st' }], uren: 4, personen: 2, km: null, navragen: ['Merk boiler onleesbaar'] } };
+      scans.push(s);
+      return { ok: true, melding: 'Scan ontvangen', scan: s };
+    }
+    if (req.actie === 'navragenDoc') return { ok: false, fout: 'In de testversie is er geen Google Doc.' };
+    if (req.actie === 'syncStatus') return { ok: true, sync: { online: false, gezien: '', laatste: '', gevraagd: demoSync } };
+    if (req.actie === 'syncNu') { demoSync = new Date().toTimeString().slice(0, 5); return { ok: true, melding: 'Sync gevraagd (testversie: er gebeurt niets).', sync: { online: false, gevraagd: demoSync } }; }
+    if (req.actie === 'scanVerwijderen' || req.actie === 'scanTerugzetten') {
+      const s = scans.find((x) => x.id === req.id);
+      if (!s) return { ok: false, fout: 'Scan niet gevonden' };
+      const weg = req.actie === 'scanVerwijderen';
+      if (s.status !== (weg ? 'nieuw' : 'verwijderd')) return { ok: false, fout: weg ? 'Deze scan staat al in Bouwmakers.' : 'Deze scan is niet verwijderd.' };
+      s.status = weg ? 'verwijderd' : 'nieuw';
+      return { ok: true, melding: weg ? 'Scan verwijderd, gaat niet naar Bouwmakers' : 'Scan teruggezet', scan: s };
+    }
+    if (req.actie === 'scanAanpassen') {
+      const s = scans.find((x) => x.id === req.id);
+      if (!s) return { ok: false, fout: 'Scan niet gevonden' };
+      const w = WO.find((x) => x.nr.replace(/\D/g, '').replace(/^0+/, '') === String(req.werkorderNr || '').replace(/\D/g, '').replace(/^0+/, ''));
+      Object.assign(s, { uitgelezen: Object.assign({}, s.uitgelezen, req.uitgelezen, { werkorderNr: req.werkorderNr }), werkorderId: w ? w.id : '', werkorderNr: w ? w.nr : req.werkorderNr, klant: w ? w.klant : '', opmerking: w ? '' : 'W-nummer niet gevonden, graag kiezen' });
+      return { ok: true, melding: w ? 'Opgeslagen, gekoppeld aan ' + w.nr : 'Opgeslagen, maar het W-nummer is niet gevonden', scan: s };
     }
     if (req.actie === 'klanten') {
       const q = String(req.q || '').toLowerCase();

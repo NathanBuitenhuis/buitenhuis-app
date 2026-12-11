@@ -100,6 +100,17 @@ textarea { resize: vertical; }
 .tabs button { flex: 1; border: 0; background: none; padding: 8px 0 10px; font: inherit; font-size: 12px; color: var(--zacht); display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .tabs button span { font-size: 21px; }
 .tabs button.actief { color: var(--oranje-d); font-weight: 700; }
+.meermenu { position: fixed; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom)); background: #fff; border: 1px solid var(--lijn); border-radius: 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); z-index: 7; padding: 6px; display: grid; min-width: 180px; }
+.meermenu[hidden] { display: none; }
+.meermenu button { display: flex; align-items: center; gap: 10px; border: 0; background: none; font: inherit; font-size: 16px; padding: 12px 12px; text-align: left; border-radius: 10px; color: inherit; }
+.meermenu button span { font-size: 20px; }
+.meermenu button.actief { background: #fff1de; color: var(--oranje-d); font-weight: 700; }
+.parkgroep { background: #fff; border: 1px solid var(--lijn); border-radius: 12px; overflow: hidden; margin-bottom: 8px; }
+.parkkop { padding: 10px 14px 8px; border-bottom: 1px solid var(--lijn); background: #fafbfc; }
+.parkkop .t { font-weight: 700; }
+.telling { color: var(--zacht); font-weight: 400; font-size: 14px; text-transform: none; letter-spacing: 0; }
+.parkgroep .kaart { border: 0; border-radius: 0; border-top: 1px solid var(--lijn); }
+.parkgroep .parkkop + .kaart { border-top: 0; }
 
 .venster { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 20; display: flex; align-items: flex-end; }
 .vensterbinnen { background: #fff; width: 100%; max-height: 85vh; overflow: auto; border-radius: 18px 18px 0 0; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); }
@@ -190,3 +201,63 @@ textarea { resize: vertical; }
 .krsuggest button:last-child { border-bottom: 0; }
 .krsuggest button:active { background: #fff3e6; }
 .krsuggest button span { display: block; font-size: 13px; color: #6b7176; margin-top: 2px; }
+
+/* keuring: soort kiezen + formulieren ketel / gasdichtheid */
+.krsoort { display: flex; gap: 6px; background: #fff; border: 1px solid var(--lijn); border-radius: 12px; padding: 4px; margin-bottom: 10px; }
+.krsoort button { flex: 1; min-height: 46px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--zacht); padding: 4px 6px; }
+.krsoort button.aan { background: var(--antraciet); color: #fff; }
+.fmeenheid { flex: 0 0 auto; color: var(--zacht); font-size: 14px; min-width: 40px; }
+.fmwaarde { flex: 0 1 140px; margin: 0; }
+.fgtekst { background: #fff; border: 1px solid var(--lijn); border-radius: 12px; padding: 12px 14px; margin: 0 0 6px; }
+.fmlabel { display: block; font-size: 14px; color: var(--zacht); margin: 10px 0 4px; }
+.krknoppen.fm3 { flex: 1 1 300px; }
+
+/* Beheer */
+.bhdelen { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.bhdelen .keuze { text-align: center; font-weight: 600; }
+.bhklein { width: auto; margin: 0; padding: 8px 14px; }
+.bhpin { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; color: var(--tekst); }
+.bhweg { color: var(--rood); }
+#bhForm { margin-bottom: 14px; }
+.status.bh-aangepast { background: #fff1de; color: var(--oranje-d); }
+.status.bh-nieuw { background: #e3f3ea; color: var(--groen); }
+.status.bh-weg { background: #f4e3e1; color: var(--rood); }
+.bhweg-kaart .klein { text-decoration: line-through; }
+
+/* ---------- Opnames scannen (kantoor) ---------- */
+.scanopen { margin: 0 0 12px; }
+.sckaart h2 { display: flex; justify-content: space-between; align-items: center; }
+.scwegkaart { font-size: 15px; color: var(--rood); }
+.scpags { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 10px; }
+.scpag { position: relative; border: 1px solid var(--lijn); border-radius: 8px; overflow: hidden; background: #fafafa; aspect-ratio: 3 / 4; }
+.scpag img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.scpdf { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; font-size: 34px; }
+.scpdf span { font-size: 11px; padding: 0 4px; text-align: center; word-break: break-all; }
+.scpagnr { position: absolute; top: 4px; left: 4px; background: var(--antraciet); color: #fff; border-radius: 99px; font-size: 12px; font-weight: 700; padding: 1px 7px; }
+.scpagknop { position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: space-around; background: rgba(36, 40, 44, .75); }
+.scpagknop button { border: 0; background: none; color: #fff; font-size: 18px; padding: 5px 8px; }
+.scmeer { margin-top: 10px; }
+.scmeer summary { font-weight: 600; padding: 6px 0; }
+.scwo .opgekozen { margin: 6px 0; }
+.scscan { margin-bottom: 8px; }
+.scscan .boeking { margin-bottom: 0; }
+.scopm { color: var(--rood); font-weight: 600; }
+.scnakijk { display: block; margin: 2px 0 0 auto; font-size: 15px; }
+.scnakijken { margin-top: 6px; }
+.scnakijken h3 { margin: 12px 0 4px; font-size: 16px; }
+.scwoinfo { margin: -4px 0 8px; }
+.scmatrij { display: grid; grid-template-columns: 64px 54px 1fr 32px; gap: 6px; margin-bottom: 6px; }
+.scmatrij input { margin: 0; padding: 8px; min-width: 0; }
+.scgetallen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.scsnij { position: fixed; inset: 0; z-index: 30; background: #111; display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.scsnijkop { color: #fff; text-align: center; padding: 10px; font-size: 15px; }
+.scsnijvak { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; margin: 0 10px; }
+.scsnijvak canvas { touch-action: none; display: block; }
+.scsnijknoppen { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 10px; align-items: center; }
+.scsnijknoppen .tweede, .scsnijknoppen .hoofdknop { margin: 0; padding: 12px 6px; }
+.scsnijknoppen .hoofdknop { grid-column: span 2; }
+.scsnijlook { color: #fff; font-size: 15px; display: flex; align-items: center; gap: 6px; justify-content: center; margin: 0; }
+.scsnijlook input { width: auto; margin: 0; }
+body.scgeenscroll { overflow: hidden; }
+.scverwijder { color: var(--rood); display: block; margin-top: 10px; }
+.scverwijderd { opacity: .55; }
