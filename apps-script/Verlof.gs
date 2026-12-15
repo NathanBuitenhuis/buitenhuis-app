@@ -164,7 +164,7 @@ function verlofMailKantoor_(onderwerp, tekst) {
 
 /* ---------- urencontrole (controleurs) ---------- */
 function verlofControleActie_(req) {
-  if (!req || ['verlofControleLijst', 'verlofControleBesluit', 'verlofControleZiek', 'verlofControleBeter'].indexOf(req.actie) < 0) return null;
+  if (!req || ['verlofControleLijst', 'verlofControleBesluit', 'verlofControleZiek', 'verlofControleBeter', 'verlofControleZiekWeg'].indexOf(req.actie) < 0) return null;
   var wie = controleWie_(req.controleSleutel);
   if (!wie) return { ok: false, controleOpnieuw: true, fout: 'Log opnieuw in.' };
   // Afdelingshoofd: alleen ziek/beter melden (en "gezien") voor de eigen afdeling; verlofaanvragen zijn voor kantoor.
@@ -172,13 +172,22 @@ function verlofControleActie_(req) {
   if (afd) {
     var magNaam = function (n) { return controleInAfdeling_(n, afd, wie); };
     if (req.actie === 'verlofControleZiek' && !magNaam(req.wie)) return { ok: false, fout: 'Je kunt alleen collega\'s van je eigen afdeling ziek melden.' };
-    if (req.actie === 'verlofControleBeter' || req.actie === 'verlofControleBesluit') {
+    if (req.actie === 'verlofControleBeter' || req.actie === 'verlofControleBesluit' || req.actie === 'verlofControleZiekWeg') {
       var gg = verlofRij_(String(req.id || ''));
       if (!gg || !magNaam(gg.a.wie) || ['ziek', 'beter'].indexOf(gg.a.status) < 0) return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
       if (req.actie === 'verlofControleBesluit' && req.besluit !== 'gezien') return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
     }
   }
   try {
+    if (req.actie === 'verlofControleZiekWeg') { // per ongeluk ziek gemeld: terugdraaien (zacht, status ingetrokken)
+      var lw = LockService.getScriptLock();
+      lw.waitLock(20000);
+      try {
+        var gw = verlofRij_(String(req.id || ''));
+        if (!gw || gw.a.status !== 'ziek') return { ok: false, fout: 'Ziekmelding niet gevonden.' };
+        verlofZet_(gw.rij, 'ingetrokken', wie, 'Teruggedraaid in de urencontrole');
+      } finally { lw.releaseLock(); }
+    }
     if (req.actie === 'verlofControleZiek' || req.actie === 'verlofControleBeter') {
       var lk = LockService.getScriptLock();
       lk.waitLock(20000);

@@ -75,7 +75,13 @@ window.CONTROLE_DEMO = (function () {
   return async function (req) {
     await new Promise((r) => setTimeout(r, 150));
     if (req.actie === 'controleLogin') return req.pin ? { ok: true, controleSleutel: 'demo' } : { ok: false, fout: 'Naam of pincode klopt niet.' };
-    if (req.actie === 'controleWeek') return week(req.van);
+    if (req.actie === 'controleWeek') {
+      const w = week(req.van), afd = (location.search.match(/[?&]afd=(\w+)/) || [])[1]; // ?afd=VT: zoals een afdelingshoofd het ziet
+      if (!afd) return w;
+      const in_ = (x) => TEAMS.some((t) => t.team === afd && (t.wie === (x.wie || x.naam) || t.mwId === x.mwId || t.mwId === x.bmId));
+      ['medewerkers', 'uren', 'werkbonnen', 'planning', 'verlof', 'ritten', 'akkoord', 'contract', 'boekingen', 'ziek'].forEach((k) => { w[k] = (w[k] || []).filter(in_); });
+      w.teams = TEAMS.filter((t) => t.team === afd); w.afdeling = afd; return w;
+    }
     if (req.actie === 'controleAkkoord') {
       akkoord = akkoord.filter((a) => !(a.week === req.week && a.wie === req.wie));
       if (req.status) akkoord.push({ week: req.week, wie: req.wie, status: req.status, opm: req.opm || '', door: 'Demo', tijd: iso(new Date()) + ' 10:00' });
@@ -87,11 +93,16 @@ window.CONTROLE_DEMO = (function () {
       boekingen.push({ id: 'VB-' + Date.now(), datum: req.datum, wie: req.wie, uren: req.uren, soort: req.soort, opm: req.opm || '', door: 'Demo', tijd: '' }); return { ok: true };
     }
     if (req.actie === 'controleRecht') { recht = recht.filter((r) => !(r.jaar === req.jaar && r.wie === req.wie)); recht.push({ jaar: req.jaar, wie: req.wie, recht: req.recht }); return { ok: true }; }
+    if (req.actie === 'verlofControleLijst') {
+      const afd = (location.search.match(/[?&]afd=(\w+)/) || [])[1];
+      return { ok: true, afdeling: afd || '', aanvragen: aanvragen.filter((x) => !afd || ((x.status === 'ziek' || x.status === 'beter') && TEAMS.some((t) => t.team === afd && t.wie === x.wie))) };
+    }
     if (req.actie === 'verlofControleZiek') {
       if (aanvragen.some((x) => x.status === 'ziek' && x.wie === req.wie)) return { ok: false, fout: req.wie + ' staat al ziek gemeld.' };
       aanvragen.push({ id: 'ZK-' + Date.now().toString(36), wie: req.wie, van: req.van, tot: '', uren: 0, soort: 'Ziek', opm: req.opm || '', status: 'ziek', door: 'Demo', reden: 'Gebeld naar kantoor' });
       return { ok: true, aanvragen };
     }
+    if (req.actie === 'verlofControleZiekWeg') { const a = aanvragen.find((x) => x.id === req.id && x.status === 'ziek'); if (!a) return { ok: false, fout: 'Ziekmelding niet gevonden.' }; a.status = 'ingetrokken'; return { ok: true, aanvragen }; }
     if (req.actie === 'verlofControleBeter') {
       const a = aanvragen.find((x) => x.id === req.id); if (!a) return { ok: false, fout: 'Ziekmelding niet gevonden.' };
       const d = new Date(req.weer); d.setDate(d.getDate() - 1); a.tot = iso(d) < a.van ? a.van : iso(d); a.status = 'beter'; return { ok: true, aanvragen };

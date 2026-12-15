@@ -322,9 +322,9 @@
   }
 
   function akkHtml(p, a) {
-    if (a && a.status === 'akkoord') return '<div class="gedaan">✓ Akkoord</div><div class="klein">' + esc(a.door.split(' ')[0]) + ', ' + esc(a.tijd.slice(8, 10) + '-' + a.tijd.slice(5, 7)) + '</div><div class="klein">Uren gaan naar Bouwmakers, week dicht in de app.</div><button data-akk="" title="Uren die nog niet in Bouwmakers staan gaan dan niet mee, en de collega kan de week weer aanpassen.">Terugdraaien</button>';
+    if (a && a.status === 'akkoord') return '<div class="gedaan">✓ Akkoord</div><div class="klein">' + esc(a.door.split(' ')[0]) + ', ' + esc(a.tijd.slice(8, 10) + '-' + a.tijd.slice(5, 7)) + '</div><div class="klein">Uren gaan naar Bouwmakers, week dicht in de app.</div><button data-akk="" title="De collega kan de week weer aanpassen en uren die nog niet in Bouwmakers staan gaan niet mee. Uren die al in Bouwmakers staan blijven daar staan: pas die in Bouwmakers aan.">Terugdraaien</button>';
     let h = '';
-    if (a && a.status === 'vraag') h += '<div class="vraag">? Navragen</div><div class="klein">' + esc(a.opm) + '</div>';
+    if (a && a.status === 'vraag') h += '<div class="vraag">? Navragen</div><div class="klein">' + esc(a.opm) + '</div><button data-akk="" title="Haalt het navragen weg.">Terugdraaien</button>';
     h += '<button class="ja" data-akk="akkoord" title="Na akkoord gaan de app-uren van deze week naar Bouwmakers en kan de collega de week in de app niet meer aanpassen.">Akkoord</button><button data-akk="vraag">Navragen</button>';
     if (p.tekort > IN.marge / 60) h += '<div class="klein">' + getal(Math.round(p.tekort * 4) / 4) + ' u te weinig</div><button data-tekort="' + (Math.round(p.tekort * 4) / 4) + '">Als verlof boeken</button>';
     return h;
@@ -521,7 +521,7 @@
     h += ziek.length ? '<table class="lijst">' +
       ziek.map((a) => '<tr><td><b>' + esc(a.wie) + '</b></td><td>sinds ' + esc(kortDatum(a.van)) + '</td><td>' + esc(a.opm || '') + '</td>' +
         '<td class="klein">' + (a.door ? (a.reden === 'Gebeld naar kantoor' ? 'Gemeld door ' : 'Gezien door ') + esc(String(a.door).split(' ')[0]) : '<button class="hoofd" data-besluit="gezien" data-id="' + esc(a.id) + '">Gezien</button>') + '</td>' +
-        '<td class="acties">Weer aan het werk op <input type="date" data-weer="' + esc(a.id) + '" value="' + esc(V.vandaag) + '"> <button data-beter="' + esc(a.id) + '">Beter melden</button></td></tr>').join('') + '</table>'
+        '<td class="acties">Weer aan het werk op <input type="date" data-weer="' + esc(a.id) + '" value="' + esc(V.vandaag) + '"> <button data-beter="' + esc(a.id) + '">Beter melden</button> <button data-ziekweg="' + esc(a.id) + '" title="Per ongeluk ziek gemeld? Haalt de ziekmelding weg.">Terugdraaien</button></td></tr>').join('') + '</table>'
       : '<p class="zacht">Niemand ziek gemeld.</p>';
     h += '<div class="ziekform"><b>Ziek melden</b> <select id="zkWie"><option value="">Collega…</option>' + namen.map((n) => '<option>' + esc(n) + '</option>').join('') + '</select>' +
       ' eerste ziektedag <input type="date" id="zkVan" value="' + esc(V.vandaag) + '"> <input id="zkOpm" placeholder="Opmerking (mag leeg)"> <button class="hoofd" id="zkKnop">Ziek melden</button></div></div>';
@@ -571,6 +571,11 @@
       const r = await api({ actie: 'verlofControleZiek', wie: $('zkWie').value, van: $('zkVan').value, opm: $('zkOpm').value });
       if (!r.ok) { toast(r.fout || 'Opslaan lukte niet'); return; }
       toast('Ziek gemeld'); if (W) W.opnieuw = true; await laadVerlof(); tekenVerlof(); return;
+    }
+    if (t.dataset.ziekweg) {
+      const r = await api({ actie: 'verlofControleZiekWeg', id: t.dataset.ziekweg });
+      if (!r.ok) { toast(r.fout || 'Terugdraaien lukte niet'); return; }
+      toast('Ziekmelding teruggedraaid'); if (W) W.opnieuw = true; await laadVerlof(); tekenVerlof(); return;
     }
     if (t.dataset.beter) {
       const inv = document.querySelector('[data-weer="' + t.dataset.beter + '"]');
