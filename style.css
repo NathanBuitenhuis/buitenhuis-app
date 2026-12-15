@@ -344,3 +344,5 @@ body.scgeenscroll { overflow: hidden; }
 .vlziek input { width: 100%; margin-top: 10px; }
 .vlziek.is { background: #fdf1ef; border: 1px solid #f0cfc9; }
 .tweede.rood { color: var(--rood); border-color: var(--rood); }
+.vlziek a.hoofdknop { display: block; text-align: center; text-decoration: none; margin-top: 10px; }
+.hoofdknop.rood { background: var(--rood); }

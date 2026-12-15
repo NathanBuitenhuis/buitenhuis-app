@@ -72,19 +72,10 @@
     tekenLijst();
   }
 
+  // Ziekmelden gaat bewust NIET via de app (Nathan 15-12): echt even bellen met kantoor.
   function tekenZiek() {
-    const el = $('vlZiek');
-    if (o && o.ziek) {
-      el.className = 'vlziek is';
-      el.innerHTML = '<b>Je bent ziek gemeld sinds ' + esc(dagTekst(o.ziek.van)) + '.</b><p class="klein">Beterschap! Kantoor weet het.</p>' +
-        '<button id="vlBeter" class="hoofdknop groen"' + (bezig ? ' disabled' : '') + '>Ik ben weer beter</button>';
-      return;
-    }
-    el.className = 'vlziek';
-    el.innerHTML = '<b>Ziek?</b> <span class="klein">Laat het kantoor meteen weten.</span>' +
-      (zeker === 'ziek' ? '<input id="vlZiekOpm" maxlength="200" placeholder="Opmerking (mag leeg)">' : '') +
-      '<button id="vlZiekKnop" class="tweede rood"' + (bezig ? ' disabled' : '') + '>' + (zeker === 'ziek' ? 'Ja, meld mij ziek' : 'Ik ben ziek') + '</button>' +
-      '<p class="klein">Bel ook even naar kantoor als dat kan.</p>';
+    $('vlZiek').innerHTML = '<b>Ziek?</b> <span class="klein">Bel het kantoor, dan weten ze het meteen.</span>' +
+      '<a class="hoofdknop rood" href="tel:+31555061492">Bel kantoor (055 506 14 92)</a>';
   }
 
   function tekenSaldo() {
@@ -179,24 +170,6 @@
     BH().toast(r.melding || 'Ingetrokken');
   }
 
-  async function ziekOfBeter(actie) {
-    if (bezig) return;
-    const req = { actie: actie };
-    if (actie === 'ziekMelden') {
-      if (zeker !== 'ziek') { zeker = 'ziek'; tekenZiek(); BH().toast('Tik nog een keer om je ziek te melden'); return; }
-      req.id = 'ZK-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
-      req.opm = ($('vlZiekOpm') && $('vlZiekOpm').value.trim()) || '';
-    }
-    zeker = '';
-    bezig = true; tekenZiek();
-    let r = await BH().api(BH().metSleutel(req), true);
-    if (r && !r.ok && /verbinding/i.test(r.fout || '')) r = await BH().api(BH().metSleutel(req), true);
-    bezig = false;
-    if (!r || !r.ok) { tekenZiek(); BH().toast((r && r.fout) || 'Versturen lukte niet. Bel kantoor.'); return; }
-    zet(r);
-    BH().toast(r.melding || 'Verstuurd');
-  }
-
   function koppel() {
     if (gekoppeld) return;
     gekoppeld = true;
@@ -208,10 +181,6 @@
     $('vlPlus').addEventListener('click', () => { f.uren = Math.min(12, f.uren + 0.5); tekenForm(); });
     $('vlOpm').addEventListener('input', () => { f.opm = $('vlOpm').value; });
     $('vlVerstuur').addEventListener('click', verstuur);
-    $('vlZiek').addEventListener('click', (e) => {
-      if (e.target.id === 'vlZiekKnop') ziekOfBeter('ziekMelden');
-      if (e.target.id === 'vlBeter') ziekOfBeter('beterMelden');
-    });
     $('vlLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-vlweg]'); if (b) intrekken(b.dataset.vlweg); });
   }
 
