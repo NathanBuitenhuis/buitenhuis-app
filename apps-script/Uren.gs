@@ -131,7 +131,7 @@ function urenOpslaan_(x, wie) {
   var nieuw = sh.getLastRow() + 1;
   sh.getRange(nieuw, UR.datum + 1, 1, 3).setNumberFormat('@');
   sh.getRange(nieuw, 1, 1, UREN_KOP.length).setValues([rij]);
-  return { melding: urenTekst_(uren) + ' opgeslagen' };
+  return { melding: urenUurTekst_(uren) + ' opgeslagen' };
 }
 
 function urenWeg_(id, wie) {
@@ -236,7 +236,7 @@ function urenMedewerkers_() {
   return uit;
 }
 function urenZelfde_(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
-function urenTekst_(u) { return String(u).replace('.', ',') + ' uur'; }
+function urenUurTekst_(u) { return String(u).replace('.', ',') + ' uur'; }
 function urenTz_() { return Session.getScriptTimeZone() || 'Europe/Amsterdam'; }
 function urenVandaag_() { return Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd'); }
 function urenIso_(v) {
