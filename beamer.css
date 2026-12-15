@@ -39,18 +39,20 @@ body { display: flex; flex-direction: column; }
 .vers { font-size: calc(var(--s) * .85); color: var(--zacht); margin-top: calc(var(--s) * .3); }
 .vers.oud { color: #ffb36b; }
 
-/* ---------- bord ---------- */
-/* Alles in em, zodat beamer.js de grootte zo kan kiezen dat iedereen op één scherm past (--k). */
-.bord { --k: 1; --kol: 4; position: relative; z-index: 1; flex: 1; min-height: 0; overflow: hidden;
-  font-size: calc(var(--s) * var(--k)); column-count: var(--kol); column-gap: 1.1em; column-fill: auto;
-  padding: 1em calc(var(--s) * 2) .4em; transition: opacity .8s; }
+/* ---------- bord: vaste kolommen per afdeling ---------- */
+.bord { --k: 1; position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; gap: 1em;
+  font-size: calc(var(--s) * var(--k)); padding: 1em calc(var(--s) * 2) .4em; transition: opacity .8s; }
 .bord.weg { opacity: 0; }
-.afdkop { break-after: avoid; break-inside: avoid; display: flex; align-items: baseline; gap: .6em; font-size: 1.15em; font-weight: 800; letter-spacing: .08em;
-  text-transform: uppercase; color: var(--oranje); padding: .1em 0 .35em; border-bottom: 1px solid var(--lijn); margin: 0 0 .6em; }
-.afdkop small { color: var(--zacht); font-weight: 600; letter-spacing: 0; text-transform: none; font-size: .75em; }
-.afdkop.na { margin-top: .5em; }
-
-.mw { break-inside: avoid; display: block; margin: 0 0 .75em; background: linear-gradient(180deg, var(--kaart-l), var(--kaart)); border-radius: .7em; padding: .6em .75em .55em;
+.kolom { --sub: 1; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.kolomlijf { flex: 1; min-height: 0; overflow: hidden; column-count: var(--sub); column-gap: .8em; column-fill: auto; }
+.kolomlijf > .mw { break-inside: avoid; }
+.afdkop { display: flex; align-items: baseline; gap: .6em; font-size: 1.15em; font-weight: 800; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--oranje); padding: .1em 0 .35em; border-bottom: 2px solid rgba(242,138,28,.45); margin: 0 0 .6em; white-space: nowrap; overflow: hidden; }
+.afdkop small { overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--zacht); font-weight: 600; letter-spacing: 0; text-transform: none; font-size: .75em; }
+.niemand { color: var(--zacht); opacity: .6; font-size: .95em; padding: .4em .2em; }
+.bord.compact .oms { display: none; }
+.bord.compact .mw { padding: .45em .6em .4em; margin-bottom: .55em; }
+.mw { display: block; margin: 0 0 .75em; background: linear-gradient(180deg, var(--kaart-l), var(--kaart)); border-radius: .7em; padding: .6em .75em .55em;
   box-shadow: 0 2px 10px rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.04); animation: in .7s both; }
 @keyframes in { from { opacity: 0; transform: translateY(10px); } }
 .mwkop { display: flex; align-items: center; gap: .55em; margin-bottom: .3em; }
@@ -69,7 +71,7 @@ body { display: flex; flex-direction: column; }
 .klus.klaar { opacity: .45; }
 @keyframes nu { 50% { background: rgba(242,138,28,.26); } }
 .nulabel { flex: none; font-size: .7em; font-weight: 800; color: #24282c; background: var(--oranje); border-radius: 99px; padding: .05em .6em; letter-spacing: .04em; margin-left: auto; }
-.leeg { column-span: all; color: var(--zacht); font-size: 1.6em; text-align: center; padding-top: 20vh; }
+.leeg { flex: 1; color: var(--zacht); font-size: 1.6em; text-align: center; padding-top: 20vh; }
 
 /* ---------- voet: dag-tijdlijn met busje ---------- */
 .voet { position: relative; z-index: 2; padding: calc(var(--s) * .5) calc(var(--s) * 2) calc(var(--s) * .4); background: rgba(27,30,33,.85); border-top: 1px solid var(--lijn); }
@@ -88,5 +90,3 @@ body { display: flex; flex-direction: column; }
 .meldlogo { width: 18vh; border-radius: 50%; clip-path: circle(38%); animation: adem 4s ease-in-out infinite; }
 .melding h1 { font-size: calc(var(--s) * 2.6); margin: 2vh 0 1vh; }
 .melding p { font-size: calc(var(--s) * 1.4); color: var(--zacht); max-width: 60ch; }
-.mw-groep { break-inside: avoid; }
-.mw-groep > .mw { margin-bottom: .75em; }

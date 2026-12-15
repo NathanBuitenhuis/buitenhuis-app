@@ -14,7 +14,10 @@
   const DAG_VAN = 7, DAG_TOT = 17;      // tijdlijn onderin
   const MORGEN_VANAF = 15 * 60;         // vanaf 15:00 wisselt het scherm met morgen
   const WISSEL_MS = 30 * 1000;
-  const VOLGORDE = ['VT', 'RT', 'IT', 'Werkplaats', 'Inhuur', 'ZZP', 'Ongepland onderhoud', 'Kantoor'];
+  // Vaste kolommen van links naar rechts (wens Nathan 15-12). ZZP valt onder Inhuur. Andere afdelingen komen er alleen bij als er iemand gepland is.
+  const VASTE_KOLOMMEN = ['VT', 'RT', 'IT', 'Werkplaats', 'Inhuur'];
+  const KOLOM_VAN = { ZZP: 'Inhuur' };
+  const VOLGORDE = VASTE_KOLOMMEN.concat(['Ongepland onderhoud', 'Kantoor']);
   const AFD_NAAM = { VT: 'VT', RT: 'RT', IT: 'IT', Werkplaats: 'Werkplaats', Inhuur: 'Inhuur', ZZP: 'ZZP', Kantoor: 'Kantoor', 'Ongepland onderhoud': 'Onderhoud' };
   const DAGEN = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
   const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
@@ -24,7 +27,7 @@
   const twee = (n) => String(n).padStart(2, '0');
   const iso = (d) => d.getFullYear() + '-' + twee(d.getMonth() + 1) + '-' + twee(d.getDate());
   const min = (t) => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
-  const demo = /[?&]demo=1/.test(location.search);
+  const demo = /[?&]demo=(1|vol)/.test(location.search);
 
   /* ---------- sleutel ---------- */
   (function sleutelUitAdres() {
@@ -118,10 +121,12 @@
 
     // Groeperen per afdeling
     const groepen = {};
+    VASTE_KOLOMMEN.forEach((t) => { groepen[t] = []; });
     Object.keys(per).forEach((k) => {
       const m = per[k];
       m.klussen.sort((a, b) => (a.start || '').localeCompare(b.start || ''));
-      const team = teamVan[m.mwId] || 'Overig';
+      const t = teamVan[m.mwId] || 'Overig';
+      const team = KOLOM_VAN[t] || t;
       (groepen[team] = groepen[team] || []).push(m);
     });
     const orde = Object.keys(groepen).sort((a, b) => {
@@ -130,13 +135,13 @@
     });
 
     let html = '';
-    orde.forEach((team, ti) => {
+    let n = 0;
+    orde.forEach((team) => {
       const mensen = groepen[team].sort((a, b) => (a.klussen[0].start || '').localeCompare(b.klussen[0].start || '') || a.wie.localeCompare(b.wie));
-      const kop = '<div class="afdkop' + (ti ? ' na' : '') + '">' + esc(AFD_NAAM[team] || team) + ' <small>' + mensen.length + (mensen.length === 1 ? ' collega' : ' collega\'s') + '</small></div>';
-      // kop + eerste kaart samen, zodat een kop nooit los onderaan een kolom staat
-      html += mensen.map((m, i) => i === 0 ? '<div class="mw-groep">' + kop + kaart(m, i) + '</div>' : kaart(m, i)).join('');
+      html += '<section class="kolom"><div class="afdkop">' + esc(AFD_NAAM[team] || team) + ' <small>' +
+        (mensen.length ? mensen.length + (mensen.length === 1 ? ' collega' : ' collega\'s') : '') + '</small></div>' +
+        '<div class="kolomlijf">' + (mensen.length ? mensen.map((m) => kaart(m, n++)).join('') : '<div class="niemand">Niemand gepland</div>') + '</div></section>';
     });
-    if (!orde.length) html = '<div class="leeg">Er staat voor deze dag nog niets in de planning.</div>';
 
     bord.classList.add('weg');
     setTimeout(() => {
@@ -176,20 +181,48 @@
     });
   }
 
-  // Kies kolommen en lettergrootte zo dat iedereen op één scherm past (groot als het kan).
+  // Kies de lettergrootte zo dat elke kolom op het scherm past (groot als het kan).
+  // Past het nog niet, dan eerst de omschrijving weg, en pas als laatste rustig laten schuiven.
   function passen() {
     const bord = $('bord');
-    const past = () => bord.scrollWidth <= bord.clientWidth + 2 && bord.scrollHeight <= bord.clientHeight + 2;
-    const kaarten = bord.querySelectorAll('.mw').length;
-    const kolommen = kaarten <= 3 ? [kaarten || 1] : kaarten <= 6 ? [3, 4] : [4, 5, 6];
-    let beste = null;
-    for (let k = 1.25; k >= 0.6 && !beste; k = Math.round((k - 0.05) * 100) / 100) {
-      for (const kol of kolommen) {
-        bord.style.setProperty('--k', k); bord.style.setProperty('--kol', kol);
-        if (past()) { beste = { k, kol }; break; }
+    const kolommen = [...bord.querySelectorAll('.kolom')];
+    const lijven = kolommen.map((k) => k.querySelector('.kolomlijf'));
+    const over = (l) => Math.max(l.scrollHeight - l.clientHeight, l.scrollWidth - l.clientWidth);
+    const past = () => lijven.every((l) => over(l) <= 2);
+    const subs = kolommen.map(() => 1);
+    const zet = () => kolommen.forEach((k, i) => { k.style.flexGrow = subs[i]; k.style.setProperty('--sub', subs[i]); });
+    lijven.forEach((l) => [...l.children].forEach((c) => c.getAnimations().forEach((x) => x.cancel())));
+    // Eerst groot proberen; volle afdeling? Dan krijgt die afdeling 2 (of 3) rijtjes naast elkaar.
+    for (let ronde = 0; ronde < 6; ronde++) {
+      zet();
+      for (const compact of [false, true]) {
+        bord.classList.toggle('compact', compact);
+        for (let k = 1.3; k >= 0.78; k = Math.round((k - 0.04) * 100) / 100) {
+          bord.style.setProperty('--k', k);
+          if (past()) return;
+        }
       }
+      let slechtste = -1, max = 0;
+      lijven.forEach((l, i) => {
+        const hoog = [...l.children].reduce((t, c) => t + c.getBoundingClientRect().height, 0); // alle kaarten onder elkaar
+        const r = hoog / Math.max(1, l.clientHeight) / subs[i];
+        if (subs[i] < 3 && r > max) { max = r; slechtste = i; }
+      });
+      if (slechtste < 0) break;
+      subs[slechtste]++;
     }
-    if (!beste) { bord.style.setProperty('--k', 0.6); bord.style.setProperty('--kol', 6); }
+    bord.style.setProperty('--k', 0.66);
+    if (past()) return;
+    // Te vol voor één scherm: te lange kolommen rustig op en neer laten schuiven
+    lijven.forEach((l) => {
+      const over = l.scrollHeight - l.clientHeight;
+      if (over <= 2) return;
+      const duur = Math.max(16000, over * 120);
+      [...l.children].forEach((c) => c.animate([
+        { transform: 'translateY(0)', offset: 0 }, { transform: 'translateY(0)', offset: 0.2 },
+        { transform: 'translateY(' + (-over) + 'px)', offset: 0.5 }, { transform: 'translateY(' + (-over) + 'px)', offset: 0.7 },
+        { transform: 'translateY(0)', offset: 1 }], { duration: duur * 2, iterations: Infinity, easing: 'ease-in-out' }));
+    });
   }
 
   /* ---------- klok en tijdlijn ---------- */

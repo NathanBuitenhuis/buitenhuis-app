@@ -10,8 +10,13 @@ window.BEAMER_DEMO = function () {
     ['1', 'Bas', 'VT'], ['2', 'Daan', 'VT'], ['3', 'Gijs', 'VT'], ['4', 'Henk', 'VT'], ['5', 'Joost', 'VT'], ['6', 'Kees', 'VT'],
     ['7', 'Luuk', 'RT'], ['8', 'Mark', 'RT'], ['9', 'Niels', 'RT'], ['10', 'Pim', 'RT'],
     ['11', 'Ruben', 'IT'], ['12', 'Sem', 'IT'], ['13', 'Thijs', 'IT'],
-    ['14', 'Wouter', 'Werkplaats'], ['15', 'Youri', 'Werkplaats'], ['16', 'Arjan', 'Inhuur'],
+    ['14', 'Wouter', 'Werkplaats'], ['15', 'Youri', 'Werkplaats'], ['16', 'Arjan', 'Inhuur'], ['17', 'Frank', 'ZZP'],
   ];
+  // beamer.html?demo=vol : een volle dag (zo veel collega's als er ongeveer zijn)
+  if (/demo=vol/.test(location.search)) {
+    [['18', 'Erwin', 'VT'], ['19', 'Freek', 'VT'], ['20', 'Jeroen', 'VT'], ['21', 'Koen', 'VT'], ['22', 'Lars', 'RT'], ['23', 'Martijn', 'RT'],
+      ['24', 'Olaf', 'RT'], ['25', 'Rik', 'IT'], ['26', 'Stijn', 'IT'], ['27', 'Tom', 'IT'], ['28', 'Vincent', 'Werkplaats'], ['29', 'Bram', 'Inhuur']].forEach((m) => mensen.push(m));
+  }
   const klussen = [
     ['Camping De Eik', 'Bosweg 12, Ermelo', 'Ketelonderhoud chalet 14 en 15'],
     ['Fam. de Vries', 'Dorpsstraat 8, Putten', 'Lekkage dakgoot verhelpen'],
