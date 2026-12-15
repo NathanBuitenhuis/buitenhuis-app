@@ -52,13 +52,13 @@ function beamerPlanning_() {
   // Volgende werkdag (voor het eind van de middag)
   var morgen = urenPlusDagen_(vandaag, 1);
   while ([0, 6].indexOf(new Date(Number(morgen.slice(0, 4)), Number(morgen.slice(5, 7)) - 1, Number(morgen.slice(8, 10)), 12).getDay()) >= 0) morgen = urenPlusDagen_(morgen, 1);
-  var dagen = {};
-  dagen[vandaag] = true; dagen[morgen] = true;
+  // Hele sync-periode (gisteren t/m 2 weken vooruit), zodat je op de beamer een andere dag kunt kiezen.
+  var van = urenPlusDagen_(vandaag, -1), tot = urenPlusDagen_(vandaag, 14);
 
   var plan = [];
   planningRijen_().forEach(function (o) {
     var d = urenIso_(o.Datum);
-    if (!dagen[d]) return;
+    if (!(d >= van && d <= tot)) return;
     plan.push({
       datum: d, start: urenTijd_(o.Start), eind: urenTijd_(o.Eind),
       wie: String(o.Medewerker || '').trim(), mwId: String(o['Medewerker ID'] || ''),

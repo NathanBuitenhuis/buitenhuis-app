@@ -42,6 +42,8 @@
 
   /* ---------- staat ---------- */
   let data = null, laatsteOk = 0, fout = '', dagKeuze = 'vandaag', getekend = '';
+  let gekozen = null, gekozenTijd = 0; // zelf gekozen dag (pijltjes); na 10 min niets doen terug naar automatisch
+  const TERUG_NA_MS = 10 * 60 * 1000;
 
   async function haal() {
     try {
@@ -74,6 +76,7 @@
   /* ---------- tekenen ---------- */
   function welkeDatum() {
     if (!data) return null;
+    if (gekozen) return gekozen;
     return dagKeuze === 'morgen' ? data.morgen : data.vandaag;
   }
 
@@ -89,8 +92,15 @@
 
   function kopTekst(dag) {
     const d = new Date(dag + 'T12:00:00');
-    $('welkeDag').textContent = dag === data.vandaag ? 'Planning vandaag' : 'Planning ' + (d.getDay() === 1 && new Date().getDay() >= 5 ? 'maandag' : 'morgen');
+    const verschil = Math.round((d - new Date(data.vandaag + 'T12:00:00')) / 86400000);
+    $('welkeDag').textContent = verschil === 0 ? 'Planning vandaag' : verschil === 1 ? 'Planning morgen' : verschil === -1 ? 'Planning gisteren' :
+      'Planning ' + DAGEN[d.getDay()];
     $('datum').textContent = DAGEN[d.getDay()] + ' ' + d.getDate() + ' ' + MAANDEN[d.getMonth()];
+    $('dagNu').hidden = !gekozen || dag === data.vandaag;
+    document.querySelector('.dagtitel').classList.toggle('zelf', !!gekozen && dag !== data.vandaag);
+    $('dagTerug').disabled = dag <= grens(-1);
+    $('dagVerder').disabled = dag >= grens(14);
+    $('tijdlijn').style.opacity = dag === data.vandaag ? 1 : 0.25; // busje hoort bij vandaag
   }
 
   function vers() {
@@ -243,6 +253,7 @@
   // Vanaf 15:00 wisselt het scherm tussen vandaag en morgen (als morgen al planning heeft)
   function wissel() {
     if (!data) return;
+    if (gekozen) { if (Date.now() - gekozenTijd < TERUG_NA_MS) return; gekozen = null; teken(); }
     const nu = new Date(), t = nu.getHours() * 60 + nu.getMinutes();
     const morgenHeeft = (data.planning || []).some((r) => r.datum === data.morgen);
     const weekend = nu.getDay() === 0 || nu.getDay() === 6;
@@ -251,6 +262,31 @@
     if (weekend && morgenHeeft) doel = 'morgen';
     if (doel !== dagKeuze) { dagKeuze = doel; teken(); }
   }
+
+  /* ---------- zelf een dag kiezen (knoppen of pijltjestoetsen) ---------- */
+  function plusDagen(isoDag, n) { const d = new Date(isoDag + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); }
+  function grens(n) { return data ? plusDagen(data.vandaag, n) : ''; }
+  function stap(richting) {
+    if (!data) return;
+    let d = welkeDatum();
+    do { d = plusDagen(d, richting); } while ([0, 6].indexOf(new Date(d + 'T12:00:00').getDay()) >= 0 && d > grens(-1) && d < grens(14));
+    if (d < grens(-1) || d > grens(14)) return;
+    gekozen = d === data.vandaag ? null : d; gekozenTijd = Date.now();
+    if (!gekozen) dagKeuze = 'vandaag';
+    teken();
+  }
+  function naarVandaag() { gekozen = null; dagKeuze = 'vandaag'; teken(); }
+  $('dagTerug').addEventListener('click', () => stap(-1));
+  $('dagVerder').addEventListener('click', () => stap(1));
+  $('dagNu').addEventListener('click', naarVandaag);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') stap(-1);
+    else if (e.key === 'ArrowRight') stap(1);
+    else if (e.key === 'Home' || e.key === 'Escape') naarVandaag();
+  });
+  // Muis alleen zichtbaar als hij beweegt (op de beamer staat hij anders in beeld)
+  let muisTimer = null;
+  document.addEventListener('mousemove', () => { document.body.classList.add('muis'); clearTimeout(muisTimer); muisTimer = setTimeout(() => document.body.classList.remove('muis'), 3000); });
 
   /* ---------- start ---------- */
   urenLabels();

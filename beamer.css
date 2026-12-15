@@ -31,7 +31,15 @@ body { display: flex; flex-direction: column; }
   background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: glans 7s ease-in-out infinite; }
 @keyframes glans { 0%, 62% { left: -40%; } 85%, 100% { left: 130%; } }
 @keyframes adem { 0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(242,138,28,0)); } 50% { transform: scale(1.035); filter: drop-shadow(0 0 calc(var(--s) * .9) rgba(242,138,28,.55)); } }
-.dagtitel { text-align: center; }
+.dagtitel { text-align: center; display: flex; align-items: center; gap: calc(var(--s) * 1.2); position: relative; }
+.dagknop { background: rgba(255,255,255,.06); border: 1px solid var(--lijn); color: var(--zacht); border-radius: 50%; cursor: pointer;
+  width: calc(var(--s) * 3); height: calc(var(--s) * 3); font-size: calc(var(--s) * 2); line-height: 1; padding: 0 0 .15em; transition: background .2s, color .2s; }
+.dagknop:hover { background: var(--oranje); color: #fff; border-color: var(--oranje); }
+.dagknop:disabled { opacity: .25; cursor: default; background: none; color: var(--zacht); }
+.dagnu { position: absolute; left: 50%; bottom: calc(var(--s) * -1.9); transform: translateX(-50%); background: var(--oranje); color: #fff; border: 0; border-radius: 99px;
+  font: 700 calc(var(--s) * .85)/1 system-ui, sans-serif; padding: .35em 1em; cursor: pointer; }
+.zelf .welke { color: #ffb36b; }
+body.muis { cursor: default; }
 .welke { font-size: calc(var(--s) * 1.1); letter-spacing: .14em; text-transform: uppercase; color: var(--oranje); font-weight: 700; }
 .datum { font-size: calc(var(--s) * 2.5); font-weight: 800; line-height: 1.1; }
 .klokvak { text-align: right; }

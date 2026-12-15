@@ -33,7 +33,8 @@ window.BEAMER_DEMO = function () {
   ];
   const plan = [];
   let n = 0;
-  [vandaag, morgen].forEach((dag, di) => {
+  const dagen = [vandaag]; for (let i = 1, d = new Date(nu); dagen.length < 8; i++) { d.setDate(d.getDate() + 1); if (d.getDay() % 6) dagen.push(iso(d)); }
+  dagen.forEach((dag, di) => {
     mensen.forEach(([id, wie], i) => {
       if (di === 0 && (id === '5' || id === '13')) return; // afwezig / niet ingepland
       const aantal = (i + di) % 3 === 0 ? 2 : (i % 5 === 0 ? 3 : 1);
