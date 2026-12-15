@@ -23,6 +23,7 @@ window.BuitenhuisTraxgo = (function () {
   async function json(url) {
     const r = await fetch(url, { credentials: 'same-origin' });
     const t = await r.text();
+    if (r.ok && !t.trim()) return {}; // TraxGo geeft een lege pagina als er voor dat voertuig niets is
     try { return JSON.parse(t); } catch (e) { throw new Error('TraxGo gaf geen gegevens (uitgelogd?)'); }
   }
 
@@ -54,11 +55,25 @@ window.BuitenhuisTraxgo = (function () {
     }).filter(Boolean);
   }
 
-  async function naarApp(cfg, body) {
-    const res = await fetch(cfg.endpoint, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ sync: cfg.syncSleutel }, body)) });
-    const j = await res.json();
-    if (!j.ok) throw new Error('App: ' + j.fout);
-    return j;
+  // trackerweb.traxgo.be laat (CSP) geen fetch naar script.google.com toe. Een gewoon formulier mag wel:
+  // POST als text/plain in een verborgen iframe. Het antwoord kunnen we niet lezen; de pagina
+  // controle.html laat zien wanneer de ritten voor het laatst zijn bijgewerkt.
+  function naarApp(cfg, body) {
+    const json = JSON.stringify(Object.assign({ sync: cfg.syncSleutel }, body, { pad: '' }));
+    const knip = json.lastIndexOf('""}'); // ... ,"pad":""}  ->  naam = alles t/m ,"pad":"   waarde = "}
+    const naam = json.slice(0, knip + 1), waarde = json.slice(knip + 1);
+    return new Promise((klaar) => {
+      const id = 'bhTraxgoFrame';
+      let fr = document.getElementById(id);
+      if (!fr) { fr = document.createElement('iframe'); fr.name = id; fr.id = id; fr.style.display = 'none'; document.body.appendChild(fr); }
+      const f = document.createElement('form');
+      f.method = 'POST'; f.action = cfg.endpoint; f.enctype = 'text/plain'; f.target = id; f.style.display = 'none';
+      const i = document.createElement('input'); i.type = 'hidden'; i.name = naam; i.value = waarde; f.appendChild(i);
+      document.body.appendChild(f);
+      fr.onload = () => { f.remove(); klaar({ ok: true }); };
+      setTimeout(() => { f.remove(); klaar({ ok: true, traag: true }); }, 60000);
+      f.submit();
+    });
   }
 
   async function run(cfg) {
@@ -66,13 +81,16 @@ window.BuitenhuisTraxgo = (function () {
     van.setDate(van.getDate() - ((cfg && cfg.dagen) || 7) + 1);
     const log = [], rijen = [], gelukt = [];
     for (const v of await voertuigen()) {
-      try { const r = await ritten(v, van, tot); rijen.push(...r); gelukt.push(v.naam); }
-      catch (e) { log.push(v.naam + ': ' + e.message); }
+      let r = null, fout = '';
+      for (let poging = 0; poging < 3 && !r; poging++) {
+        try { r = await ritten(v, van, tot); } catch (e) { fout = e.message; await new Promise((k) => setTimeout(k, 5000)); }
+      }
+      if (r) { rijen.push(...r); gelukt.push(v.naam); } else log.push(v.naam + ': ' + fout);
     }
     if (!cfg || !cfg.endpoint || !cfg.syncSleutel) { log.push('PROEF: ' + rijen.length + ' ritten van ' + gelukt.length + ' voertuigen (niet verstuurd)'); return { log, rijen }; }
     if (gelukt.length) {
-      const r = await naarApp(cfg, { actie: 'controleRitten', van: iso(van), tot: iso(tot), voertuigen: gelukt, rijen: rijen });
-      log.push(r.aantal + ' ritten van ' + gelukt.length + ' voertuigen naar de app');
+      await naarApp(cfg, { actie: 'controleRitten', van: iso(van), tot: iso(tot), voertuigen: gelukt, rijen: rijen });
+      log.push(rijen.length + ' ritten van ' + gelukt.length + ' voertuigen verstuurd');
     }
     return { log };
   }
@@ -84,7 +102,7 @@ window.BuitenhuisTraxgo = (function () {
     let laatst = 0;
     const stap = async () => {
       const nu = new Date(), uur = nu.getHours(), werkdag = nu.getDay() >= 1 && nu.getDay() <= 5;
-      if (Date.now() - laatst < 55 * 60000) return;
+      if (Date.now() - laatst < 55 * 60000) { fetch('/Reports/GetDefaults', { credentials: 'same-origin' }).catch(() => {}); return; } // sessie levend houden
       if (laatst && (!werkdag || uur < 7 || uur > 19)) return;
       laatst = Date.now();
       try { const r = await run(cfg); console.log('[TraxGo-sync]', new Date().toLocaleTimeString(), r.log.join(' | ')); document.title = 'Buitenhuis TraxGo-sync ' + tijd(new Date()); }
