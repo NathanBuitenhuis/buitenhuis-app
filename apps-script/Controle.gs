@@ -208,7 +208,10 @@ function controleWeek_(van) {
   var boekingen = controleBoekingen_().filter(function (b) { return inWeek(b.datum); });
 
   return { ok: true, van: van, dagen: dagen, vandaag: urenVandaag_(), medewerkers: medewerkers, boekingen: boekingen, uren: uren, werkbonnen: werkbonnen, planning: planning,
-    verlof: verlof, verlofMaand: verlofMaand, ritten: ritten, rittenBijgewerkt: rittenTot, akkoord: akkoord, contract: contract, teams: controleTeams_() };
+    verlof: verlof, verlofMaand: verlofMaand, ritten: ritten, rittenBijgewerkt: rittenTot, akkoord: akkoord, contract: contract, teams: controleTeams_(),
+    ziek: typeof verlofAanvragen_ === 'function' ? verlofAanvragen_().filter(function (a) {
+      return (a.status === 'ziek' || a.status === 'beter') && a.van <= dagen[6] && (!a.tot || a.tot >= dagen[0]);
+    }).map(function (a) { return { wie: a.wie, van: a.van, tot: a.tot, status: a.status }; }) : [] };
 }
 
 function controleVerlofUren_(start, eind) {

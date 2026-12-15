@@ -18,6 +18,7 @@
   const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
   const ZAAK = /buitenhuis/i;
   // In Bouwmakers staan ook blokkades als 'verlof' (bijv. "Robbin helpen"). Alleen deze woorden tellen als afwezig.
+  const EIGEN = /ouderschap|zwanger|bevalling/i; // eigen regeling, niet van het gewone verlof af
   const AFWEZIG = /vakantie|verlof|vrij|ziek|adv|atv|feestdag|snipper|dokter|tandarts|bijzonder|zorg/i;
 
   /* ---------- instellingen ---------- */
@@ -149,6 +150,15 @@
     (W.verlof || []).forEach((x) => zet(vind(x.wie, x.mwId), x.datum, AFWEZIG.test(x.soort) && !/eventueel/i.test(x.soort) ? 'verlof' : 'blok', x));
     (W.ritten || []).forEach((x) => zet(vind(x.wie), x.datum, 'ritten', x));
     (W.boekingen || []).forEach((x) => zet(vind(x.wie), x.datum, 'verlof', Object.assign({ start: '', eind: '' }, x)));
+    // Ziekmeldingen (kantoor of app): elke werkdag in de periode telt als afwezig, tenzij de planning al ziek zegt
+    (W.ziek || []).forEach((z) => {
+      const p = vind(z.wie); if (!p) return;
+      W.dagen.slice(0, 5).forEach((d) => {
+        if (d < z.van || (z.tot && d > z.tot) || (!z.tot && d > W.vandaag)) return;
+        if (p.dagen[d].verlof.some((v) => /ziek/i.test(v.soort))) return;
+        zet(p, d, 'verlof', { soort: 'Ziek' + (z.status === 'ziek' ? ' (gemeld)' : ''), start: '', eind: '', uren: p.contract && p.contract.week ? p.contract.week / 5 : 8 });
+      });
+    });
 
     personen.forEach((p) => {
       // Thuisadres = waar de bus 's ochtends het vaakst vertrekt (niet de zaak)
@@ -281,7 +291,7 @@
         let inhoud = '';
         if (D.geschreven || D.verlofUren || D.bus) {
           inhoud = '<div class="getal">' + (D.geschreven ? getal(D.geschreven) : '–') + (D.geschreven ? ' <small>u</small>' : '') + '</div>';
-          if (D.verlofUren) inhoud += '<div><span class="label verlof">verlof ' + getal(D.verlofUren) + '</span></div>';
+          if (D.verlofUren) inhoud += '<div><span class="label verlof">' + (D.verlof.every((x) => /ziek/i.test(x.soort)) ? 'ziek ' : D.verlof.every((x) => EIGEN.test(x.soort)) ? 'ouderschap/zwanger ' : 'verlof ') + getal(D.verlofUren) + '</span></div>';
           if (D.bus) inhoud += '<div class="klein"><span class="label bus">bus</span>' + uu(D.bus.begin) + '–' + uu(D.bus.eind) + ' · ' + getal(Math.round(D.bus.uren * 4) / 4) + ' u</div>';
         } else inhoud = '<div class="klein">' + (D.toekomst ? '' : D.werkdag ? 'niets' : '') + '</div>';
         const m = D.meldingen.filter((x) => x.niveau !== 'info').length;
@@ -407,7 +417,7 @@
   //   recht (vast te leggen per jaar, anders berekend) + over van vorig jaar
   //   - opgenomen: verlof uit de Bouwmakers-planning (geen ziek) + met de hand geboekt (bijv. tekort aan uren)
   //   - gepland: hetzelfde, maar na vandaag
-  const TELT = (soort) => AFWEZIG.test(soort) && !/eventueel|ziek/i.test(soort);
+  const TELT = (soort) => AFWEZIG.test(soort) && !/eventueel|ziek/i.test(soort) && !EIGEN.test(soort);
   let V = null, vJaar = 0, vGekozen = '';
   function saldo(c) {
     const opgenomen = Object.keys(c.maand || {}).reduce((s, k) => s + (Number(c.maand[k]) || 0), 0);
@@ -469,7 +479,7 @@
   // (zelfde regel als verlofSaldo_ in Verlof.gs). Staat het in de planning, dan telt de planning.
   function telAanvragen(jaar, per, alsRegel) {
     (V.aanvragen || []).forEach((a) => {
-      if (a.status !== 'goedgekeurd' || a.inPlanning || a.tot < V.vandaag || String(a.van).slice(0, 4) !== String(jaar)) return;
+      if (a.status !== 'goedgekeurd' || EIGEN.test(a.soort) || a.inPlanning || a.tot < V.vandaag || String(a.van).slice(0, 4) !== String(jaar)) return;
       const p = per[voornaam(a.wie)]; if (!p) return;
       if (alsRegel) p.regels.push({ datum: a.van, uren: a.uren, soort: a.soort + ' (aanvraag, nog niet in planning)', bron: 'aanvraag', opm: a.opm, door: a.door });
       else if (p.c) { p.gepland += a.uren; p.over -= a.uren; }
@@ -483,12 +493,21 @@
     const ziek = lijst.filter((a) => a.status === 'ziek');
     const nieuwZiek = ziek.filter((a) => !a.door).length;
     let h = '';
-    if (ziek.length) {
-      h += '<div class="aanvragen ziek"><h3>Ziek gemeld' + (nieuwZiek ? ' <span class="teller">' + nieuwZiek + '</span>' : '') + '</h3><table class="lijst">' +
-        ziek.map((a) => '<tr><td><b>' + esc(a.wie) + '</b></td><td>sinds ' + esc(kortDatum(a.van)) + '</td><td colspan="2">' + esc(a.opm || '') + '</td>' +
-          '<td class="acties">' + (a.door ? '<span class="klein">Gezien door ' + esc(String(a.door).split(' ')[0]) + '. Zet het in de Bouwmakers-planning.</span>'
-            : '<button class="hoofd" data-besluit="gezien" data-id="' + esc(a.id) + '">Gezien</button>') + '</td></tr>').join('') + '</table></div>';
-    }
+    // Ziek melden door kantoor (na een telefoontje) en beter melden. Telt als ziek, niet van het verlof af.
+    const namen = [];
+    const zie = {};
+    V.medewerkers.concat(V.contract.map((c) => ({ naam: c.wie }))).forEach((m) => {
+      const sl = voornaam(m.naam); if (!sl || zie[sl] || /^(eddie|martin)$/.test(sl)) return; zie[sl] = 1; namen.push(String(m.naam).trim());
+    });
+    namen.sort((x, y) => x.localeCompare(y));
+    h += '<div class="aanvragen ziek"><h3>Ziek gemeld' + (nieuwZiek ? ' <span class="teller">' + nieuwZiek + '</span>' : '') + '</h3>';
+    h += ziek.length ? '<table class="lijst">' +
+      ziek.map((a) => '<tr><td><b>' + esc(a.wie) + '</b></td><td>sinds ' + esc(kortDatum(a.van)) + '</td><td>' + esc(a.opm || '') + '</td>' +
+        '<td class="klein">' + (a.door ? (a.reden === 'Gebeld naar kantoor' ? 'Gemeld door ' : 'Gezien door ') + esc(String(a.door).split(' ')[0]) : '<button class="hoofd" data-besluit="gezien" data-id="' + esc(a.id) + '">Gezien</button>') + '</td>' +
+        '<td class="acties">Weer aan het werk op <input type="date" data-weer="' + esc(a.id) + '" value="' + esc(V.vandaag) + '"> <button data-beter="' + esc(a.id) + '">Beter melden</button></td></tr>').join('') + '</table>'
+      : '<p class="zacht">Niemand ziek gemeld.</p>';
+    h += '<div class="ziekform"><b>Ziek melden</b> <select id="zkWie"><option value="">Collega…</option>' + namen.map((n) => '<option>' + esc(n) + '</option>').join('') + '</select>' +
+      ' eerste ziektedag <input type="date" id="zkVan" value="' + esc(V.vandaag) + '"> <input id="zkOpm" placeholder="Opmerking (mag leeg)"> <button class="hoofd" id="zkKnop">Ziek melden</button></div></div>';
     h += '<div class="aanvragen"><h3>Verlofaanvragen uit de app' + (open.length ? ' <span class="teller">' + open.length + '</span>' : '') + '</h3>';
     if (!open.length && !nogPlannen.length) return h + '<p class="zacht">Geen open aanvragen.</p></div>';
     h += '<table class="lijst">' + open.map((a) => '<tr><td><b>' + esc(a.wie) + '</b></td><td>' + periode(a) + '</td><td>' + getal(a.uren) + ' u</td><td>' + esc(a.soort) + (a.opm ? '<div class="klein">' + esc(a.opm) + '</div>' : '') + '</td>' +
@@ -506,7 +525,7 @@
     if (!vJaar) vJaar = Number(V.vandaag.slice(0, 4));
     tekenVerlof(); scherm('Verlof');
   };
-  $('verlofTerug').onclick = () => { if (W) { scherm('Week'); tekenWeek(); } else laadWeek(maandag(new Date())); };
+  $('verlofTerug').onclick = () => { if (W && !W.opnieuw) { scherm('Week'); tekenWeek(); } else laadWeek(van || maandag(new Date())); };
   $('schermVerlof').addEventListener('click', async (e) => {
     const t = e.target;
     if (t.closest('[data-jaar]')) { vJaar += Number(t.closest('[data-jaar]').dataset.jaar); vGekozen = ''; tekenVerlof(); return; }
@@ -518,6 +537,18 @@
       if (!r.ok) { toast(r.fout || 'Opslaan lukte niet'); return; }
       toast(t.dataset.besluit === 'goedgekeurd' ? 'Goedgekeurd. Zet het nog in de Bouwmakers-planning.' : t.dataset.besluit === 'gezien' ? 'Genoteerd als gezien' : 'Afgewezen');
       await laadVerlof(); tekenVerlof(); return;
+    }
+    if (t.id === 'zkKnop') {
+      if (!$('zkWie').value) { toast('Kies een collega'); return; }
+      const r = await api({ actie: 'verlofControleZiek', wie: $('zkWie').value, van: $('zkVan').value, opm: $('zkOpm').value });
+      if (!r.ok) { toast(r.fout || 'Opslaan lukte niet'); return; }
+      toast('Ziek gemeld'); if (W) W.opnieuw = true; await laadVerlof(); tekenVerlof(); return;
+    }
+    if (t.dataset.beter) {
+      const inv = document.querySelector('[data-weer="' + t.dataset.beter + '"]');
+      const r = await api({ actie: 'verlofControleBeter', id: t.dataset.beter, weer: inv ? inv.value : '' });
+      if (!r.ok) { toast(r.fout || 'Opslaan lukte niet'); return; }
+      toast('Beter gemeld'); if (W) W.opnieuw = true; await laadVerlof(); tekenVerlof(); return;
     }
     if (t.id === 'vbBoek') {
       const r = await api({ actie: 'controleVerlofBoek', wie: t.dataset.wie, datum: $('vbDatum').value, uren: Number(String($('vbUren').value).replace(',', '.')), soort: $('vbSoort').value, opm: $('vbOpm').value });
