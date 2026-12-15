@@ -111,3 +111,14 @@ table.verlof td.nm, table.verlof th:first-child { text-align: left; font-weight:
 table.verlof td.over { font-size: 15px; }
 table.verlof td.over.let { background: var(--let-l); } table.verlof td.over.fout { background: var(--fout-l); color: var(--fout); }
 table.verlof .mnd { color: var(--zacht); font-size: 12px; }
+
+.jaarnav { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 16px; }
+table.verlof tr.klik { cursor: pointer; } table.verlof tr.klik:hover td { background: var(--grijs); }
+table.verlof tr.open td { background: #eef2f6; }
+table.verlof tr.uitklap td { text-align: left; background: #fafbfc; white-space: normal; }
+.vdetail { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 6px 4px 12px; }
+.vdetail h3 { margin: 6px 0; font-size: 13px; text-transform: uppercase; color: var(--zacht); }
+.vdetail label { display: inline-block; margin: 4px 8px 4px 0; font-size: 13px; }
+.vdetail label.breed { display: block; } .vdetail label.breed input { width: 100%; }
+.vdetail input, .vdetail select { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--lijn); border-radius: 6px; }
+.vdetail input[type=number] { width: 80px; }

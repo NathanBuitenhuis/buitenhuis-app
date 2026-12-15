@@ -17,7 +17,7 @@ window.CONTROLE_DEMO = (function () {
   const p2 = (n) => String(n).padStart(2, '0');
   const t = (m) => p2(Math.floor(m / 60)) + ':' + p2(m % 60);
   const iso = (d) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
-  let akkoord = [], contract = [
+  let akkoord = [], boekingen = [], recht = [], contract = [
     { wie: 'Jan', week: 40, maand: { 12: 16 } }, { wie: 'Piet', week: 40, maand: { 12: 8 } }, { wie: 'Kees', week: 32, maand: {} },
     { wie: 'Henk', week: 40, maand: { 12: 24 } }, { wie: 'Sanne', week: 36, maand: {} }, { wie: 'Tom', week: 40, maand: {} },
   ];
@@ -60,7 +60,8 @@ window.CONTROLE_DEMO = (function () {
     const maand = van.slice(0, 7), vm = {};
     verlof.forEach((v) => { vm[maand + '|' + v.mwId] = (vm[maand + '|' + v.mwId] || 0) + 8; });
     return { ok: true, van, dagen, vandaag, medewerkers: MW, uren, werkbonnen, planning, verlof, verlofMaand: vm, ritten,
-      rittenBijgewerkt: vandaag + ' 09:05', akkoord: akkoord.filter((a) => a.week === van), contract };
+      rittenBijgewerkt: vandaag + ' 09:05', akkoord: akkoord.filter((a) => a.week === van), contract,
+      boekingen: boekingen.filter((b) => dagen.indexOf(b.datum) >= 0) };
   }
 
   return async function (req) {
@@ -72,7 +73,19 @@ window.CONTROLE_DEMO = (function () {
       if (req.status) akkoord.push({ week: req.week, wie: req.wie, status: req.status, opm: req.opm || '', door: 'Demo', tijd: iso(new Date()) + ' 10:00' });
       return { ok: true };
     }
-    if (req.actie === 'controleContract') { contract = req.regels; return { ok: true, aantal: req.regels.length }; }
+    if (req.actie === 'controleContract') { contract = req.regels.map((r) => Object.assign({ bijgewerkt: iso(new Date()) + ' 10:00' }, r)); return { ok: true, aantal: req.regels.length }; }
+    if (req.actie === 'controleVerlofBoek') {
+      if (req.weg) { boekingen = boekingen.filter((b) => b.id !== req.weg); return { ok: true }; }
+      boekingen.push({ id: 'VB-' + Date.now(), datum: req.datum, wie: req.wie, uren: req.uren, soort: req.soort, opm: req.opm || '', door: 'Demo', tijd: '' }); return { ok: true };
+    }
+    if (req.actie === 'controleRecht') { recht = recht.filter((r) => !(r.jaar === req.jaar && r.wie === req.wie)); recht.push({ jaar: req.jaar, wie: req.wie, recht: req.recht }); return { ok: true }; }
+    if (req.actie === 'controleVerlofAlles') {
+      const j = Number(iso(new Date()).slice(0, 4)) + 1;
+      const verlof = [];
+      MW.forEach((m, i) => { for (let d = 0; d < 5; d++) verlof.push({ datum: j + '-0' + (3 + i % 5) + '-1' + d, mwId: m.bmId, wie: m.naam, soort: d === 4 ? 'Ziek' : 'Vakantie', start: '08:00', eind: '17:00' }); });
+      verlof.push({ datum: iso(new Date()).slice(0, 4) + '-12-28', mwId: '1', wie: 'Jan', soort: 'Vakantie', start: '08:00', eind: '17:00' });
+      return { ok: true, vandaag: iso(new Date()), medewerkers: MW, verlof, boekingen, recht, contract };
+    }
     return { ok: false, fout: 'Onbekend' };
   };
 })();
