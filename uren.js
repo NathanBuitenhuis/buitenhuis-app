@@ -52,7 +52,7 @@
   const CACHE = 'bh_uren_week_', RIJ_ = 'bh_uren_rij_';
   function leesJson(k, std) { try { return JSON.parse(localStorage.getItem(k)) || std; } catch (e) { return std; } }
   function schrijfJson(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* vol */ } }
-  function bewaarWeek() { if (week) schrijfJson(CACHE + naam() + '_' + week.van, { van: week.van, vandaag: week.vandaag, regels: week.regels, werkbonnen: week.werkbonnen }); }
+  function bewaarWeek() { if (week) schrijfJson(CACHE + naam() + '_' + week.van, { van: week.van, vandaag: week.vandaag, regels: week.regels, werkbonnen: week.werkbonnen, akkoord: !!week.akkoord }); }
   function rij() { return leesJson(RIJ_ + naam(), []); }
 
   // Wat nog in de wachtrij staat, over de week van de server heen leggen (zodat het niet even verdwijnt).
@@ -67,7 +67,7 @@
     return w;
   }
   function zetWeek(w) {
-    week = metWachtrij({ van: w.van, vandaag: w.vandaag, regels: (w.regels || []).slice(), werkbonnen: w.werkbonnen || [] });
+    week = metWachtrij({ van: w.van, vandaag: w.vandaag, regels: (w.regels || []).slice(), werkbonnen: w.werkbonnen || [], akkoord: !!w.akkoord });
     van = w.van;
     if (!dag || dag < van || dag > plus(van, 6)) dag = van <= vandaag() && vandaag() <= plus(van, 6) ? vandaag() : van;
   }
@@ -186,8 +186,9 @@
       const st = r.status === 'in Bouwmakers' ? '<span class="status geboekt">in Bouwmakers</span>'
         : r.status === 'fout' ? '<span class="status fout" title="' + esc(r.melding) + '">fout, kantoor kijkt</span>'
           : r.status === 'bezig' ? '<span class="status nieuw">wordt verstuurd</span>'
-            : r.status === 'wacht' ? '<span class="status nieuw">bewaard</span>' : '<span class="status nieuw">verstuurd</span>';
-      const kan = r.status === 'nieuw' || r.status === 'wacht';
+            : r.status === 'wacht' ? '<span class="status nieuw">bewaard</span>'
+              : week.akkoord ? '<span class="status geboekt">goedgekeurd</span>' : '<span class="status nieuw">wacht op akkoord</span>';
+      const kan = (r.status === 'nieuw' || r.status === 'wacht') && !week.akkoord;
       rijen.push({ k: r.van || '99', h:
         '<div class="boeking urrij' + (kan ? ' kan' : '') + '"' + (kan ? ' data-uedit="' + esc(r.id) + '"' : '') + '><div class="info"><b>' + esc(uurTekst(r.uren)) +
         (r.van ? ' <span class="zacht">' + esc(r.van + '–' + r.tot) + (r.pauze ? ', ' + r.pauze + ' min pauze' : '') + '</span>' : '') + '</b>' +
@@ -200,7 +201,8 @@
     // Klussen uit de planning waar nog geen uren of werkbon voor staan: één tik = invullen.
     const heeft = {};
     week.regels.concat(week.werkbonnen).filter((r) => r.datum === dag).forEach((r) => { if (r.wo) heeft[r.wo] = true; if (r.nr) heeft[r.nr] = true; });
-    const tips = dag <= vd ? planVan(dag).filter((p) => p.wo && !heeft[p.wo] && !heeft[p.nr]) : [];
+    if (week.akkoord) html = '<p class="tip">Kantoor heeft deze week goedgekeurd. Iets aanpassen? Vraag het aan kantoor.</p>' + html;
+    const tips = dag <= vd && !week.akkoord ? planVan(dag).filter((p) => p.wo && !heeft[p.wo] && !heeft[p.nr]) : [];
     if (tips.length) {
       html += '<h3 class="urkop">Uit je planning</h3>' + tips.map((p) => '<button class="kaart plan urtip" data-uplan="' + esc(JSON.stringify({ wo: p.wo, nr: p.nr, klant: p.klant, van: p.start, tot: p.eind })) + '">' +
         '<div class="wonr">' + esc((p.start || '') + (p.eind ? '–' + p.eind : '')) + (p.nr ? ' · ' + esc(p.nr) : '') + '</div><div class="t">' + esc(p.klant || 'Geen klant') + '</div>' +
@@ -208,12 +210,12 @@
     }
     if (!rijen.length && !tips.length) html += '<div class="leeg">' + (dag > vd ? 'Deze dag is nog niet geweest.' : 'Nog geen uren op deze dag.') + '</div>';
     $('urDag').innerHTML = html;
-    $('urNieuw').hidden = !!f || dag > vd;
+    $('urNieuw').hidden = !!f || dag > vd || !!week.akkoord;
   }
 
   function tekenForm() {
     $('urForm').hidden = !f;
-    $('urNieuw').hidden = !!f || dag > vandaag();
+    $('urNieuw').hidden = !!f || dag > vandaag() || !!(week && week.akkoord);
     if (!f) return;
     $('urFormKop').textContent = f.id ? 'Uren aanpassen' : 'Uren toevoegen';
     // waar

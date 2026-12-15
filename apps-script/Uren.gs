@@ -58,7 +58,8 @@ function urenWeek_(wie, van) {
       regels.push(urenAlsObject_(r));
     });
   }
-  return { ok: true, van: van, vandaag: urenVandaag_(), regels: regels, werkbonnen: urenWerkbonnen_(wie, dagen), soorten: UREN_SOORTEN };
+  return { ok: true, van: van, vandaag: urenVandaag_(), regels: regels, werkbonnen: urenWerkbonnen_(wie, dagen), soorten: UREN_SOORTEN,
+    akkoord: urenWeekAkkoord_(urenAkkoorden_(), van, wie) };
 }
 
 // Werkbon-uren (alleen tonen). Kolomnamen zoeken we op, zodat dit niet stuk gaat als Code.gs iets verschuift.
@@ -97,6 +98,8 @@ function urenOpslaan_(x, wie) {
   var vandaag = urenVandaag_();
   if (datum > vandaag) return { fout: 'Uren voor een dag die nog moet komen kan nog niet.' };
   if (datum < urenPlusDagen_(vandaag, -UREN_TERUG_DAGEN)) return { fout: 'Zo ver terug kan niet meer. Vraag het aan kantoor.' };
+  var akk = urenAkkoorden_();
+  if (urenWeekAkkoord_(akk, datum, wie)) return { fout: 'Kantoor heeft deze week al goedgekeurd. Vraag kantoor om het aan te passen.' };
   var van = urenTijd_(x.van), tot = urenTijd_(x.tot), pauze = Math.max(0, Math.min(240, Number(x.pauze) || 0));
   var uren = Number(x.uren) || 0;
   if (van && tot) {
@@ -126,6 +129,7 @@ function urenOpslaan_(x, wie) {
     if (!gev || !urenZelfde_(gev.waarden[UR.wie], wie) || gev.waarden[UR.status] === 'weg') return { fout: 'Deze regel bestaat niet meer.' };
     if (gev.waarden[UR.status] === 'bezig') return { fout: 'Deze uren worden nu naar Bouwmakers gestuurd. Probeer het over een minuut nog eens.' };
     if (gev.waarden[UR.status] === 'in Bouwmakers') return { fout: 'Deze uren staan al in Bouwmakers. Vraag kantoor om het aan te passen.' };
+    if (urenWeekAkkoord_(akk, urenIso_(gev.waarden[UR.datum]), wie)) return { fout: 'Kantoor heeft die week al goedgekeurd. Vraag kantoor om het aan te passen.' };
     sh.getRange(gev.rij, UR.datum + 1, 1, 3).setNumberFormat('@');
     sh.getRange(gev.rij, 1, 1, UREN_KOP.length).setValues([rij]);
     return { melding: 'Aangepast' };
@@ -144,6 +148,7 @@ function urenWeg_(id, wie) {
   var st = gev.waarden[UR.status];
   if (st === 'bezig') return { fout: 'Deze uren worden nu naar Bouwmakers gestuurd. Probeer het over een minuut nog eens.' };
   if (st === 'in Bouwmakers') return { fout: 'Deze uren staan al in Bouwmakers. Vraag kantoor om ze weg te halen.' };
+  if (urenWeekAkkoord_(urenAkkoorden_(), urenIso_(gev.waarden[UR.datum]), wie)) return { fout: 'Kantoor heeft deze week al goedgekeurd. Vraag kantoor om het aan te passen.' };
   sh.getRange(gev.rij, UR.status + 1).setValue('weg');
   sh.getRange(gev.rij, UR.melding + 1).setValue('weggehaald door ' + wie + ' ' + Utilities.formatDate(new Date(), urenTz_(), 'dd-MM HH:mm'));
   return { melding: 'Weggehaald' };
@@ -165,7 +170,7 @@ function urenSyncActie_(req) {
   } finally { try { lock.releaseLock(); } catch (x) { /* niets */ } }
 }
 
-// Regels met status 'nieuw' die al even rusten. Niet-proef: status wordt 'bezig' tot urenGemarkeerd.
+// Regels met status 'nieuw' die al even rusten EN waarvan kantoor de week op Akkoord heeft gezet. Niet-proef: status wordt 'bezig' tot urenGemarkeerd.
 // Een regel die langer dan 30 min 'bezig' staat (sync viel uit) gaat opnieuw mee; het sync-script
 // ziet aan de notitie "App-uren U-..." op de urenstaat of hij er al staat, dus er komt niets dubbel.
 function urenVoorSync_(proef, max) {
@@ -173,12 +178,13 @@ function urenVoorSync_(proef, max) {
   if (n < 2) return [];
   var w = sh.getRange(2, 1, n - 1, UREN_KOP.length).getValues();
   var grens = Date.now() - UREN_WACHT_MIN * 60000, oudBezig = Date.now() - 30 * 60000;
-  var mw = urenMedewerkers_(), proj = urenProjecten_();
+  var mw = urenMedewerkers_(), proj = urenProjecten_(), akk = urenAkkoorden_();
   var uit = [];
   for (var i = 0; i < w.length && uit.length < Math.min(max, 60); i++) {
     var r = w[i], t = r[UR.tijd] instanceof Date ? r[UR.tijd].getTime() : 0;
     var klaar = (r[UR.status] === 'nieuw' && t && t < grens) || (r[UR.status] === 'bezig' && t && t < oudBezig);
     if (!r[UR.id] || !klaar) continue;
+    if (!urenWeekAkkoord_(akk, urenIso_(r[UR.datum]), r[UR.wie])) continue; // nog geen akkoord van kantoor
     var o = urenAlsObject_(r);
     o.bmId = mw[String(r[UR.wie]).trim().toLowerCase()] || '';
     o.project = proj[String(r[UR.woId])] || '';
@@ -239,6 +245,24 @@ function urenMedewerkers_() {
   if (ni >= 0 && bi >= 0) t.rijen.forEach(function (r) { uit[String(r[ni]).trim().toLowerCase()] = String(r[bi] || '').trim(); });
   return uit;
 }
+// Akkoord uit de urencontrole (tabblad Urencontrole, per week per medewerker). Uren gaan pas naar
+// Bouwmakers als kantoor die week voor die medewerker op Akkoord heeft gezet (keuze Nathan 15-12).
+function urenVoornaam_(s) {
+  return String(s || '').trim().split(/\s+/)[0].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+}
+function urenAkkoorden_() {
+  var set = {};
+  var t = urenTabel_('Urencontrole');
+  if (!t) return set;
+  var kw = urenKol_(t.kop, ['week']), km = urenKol_(t.kop, ['medewerker']), ks = urenKol_(t.kop, ['status']);
+  if (kw < 0 || km < 0 || ks < 0) return set;
+  t.rijen.forEach(function (r) {
+    if (String(r[ks]).trim().toLowerCase() === 'akkoord') set[urenIso_(r[kw]) + '|' + urenVoornaam_(r[km])] = true;
+  });
+  return set;
+}
+function urenWeekAkkoord_(set, datum, wie) { return !!set[urenMaandag_(datum) + '|' + urenVoornaam_(wie)]; }
+
 function urenZelfde_(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
 function urenUurTekst_(u) { return String(u).replace('.', ',') + ' uur'; }
 function urenTz_() { return Session.getScriptTimeZone() || 'Europe/Amsterdam'; }
