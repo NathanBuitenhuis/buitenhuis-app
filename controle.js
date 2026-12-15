@@ -318,10 +318,10 @@
   }
 
   function akkHtml(p, a) {
-    if (a && a.status === 'akkoord') return '<div class="gedaan">✓ Akkoord</div><div class="klein">' + esc(a.door.split(' ')[0]) + ', ' + esc(a.tijd.slice(8, 10) + '-' + a.tijd.slice(5, 7)) + '</div><button data-akk="">Terugdraaien</button>';
+    if (a && a.status === 'akkoord') return '<div class="gedaan">✓ Akkoord</div><div class="klein">' + esc(a.door.split(' ')[0]) + ', ' + esc(a.tijd.slice(8, 10) + '-' + a.tijd.slice(5, 7)) + '</div><div class="klein">Uren gaan naar Bouwmakers, week dicht in de app.</div><button data-akk="" title="Uren die nog niet in Bouwmakers staan gaan dan niet mee, en de collega kan de week weer aanpassen.">Terugdraaien</button>';
     let h = '';
     if (a && a.status === 'vraag') h += '<div class="vraag">? Navragen</div><div class="klein">' + esc(a.opm) + '</div>';
-    h += '<button class="ja" data-akk="akkoord">Akkoord</button><button data-akk="vraag">Navragen</button>';
+    h += '<button class="ja" data-akk="akkoord" title="Na akkoord gaan de app-uren van deze week naar Bouwmakers en kan de collega de week in de app niet meer aanpassen.">Akkoord</button><button data-akk="vraag">Navragen</button>';
     if (p.tekort > IN.marge / 60) h += '<div class="klein">' + getal(Math.round(p.tekort * 4) / 4) + ' u te weinig</div><button data-tekort="' + (Math.round(p.tekort * 4) / 4) + '">Als verlof boeken</button>';
     return h;
   }
