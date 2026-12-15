@@ -257,11 +257,17 @@ function urenAkkoorden_() {
   var kw = urenKol_(t.kop, ['week']), km = urenKol_(t.kop, ['medewerker']), ks = urenKol_(t.kop, ['status']);
   if (kw < 0 || km < 0 || ks < 0) return set;
   t.rijen.forEach(function (r) {
-    if (String(r[ks]).trim().toLowerCase() === 'akkoord') set[urenIso_(r[kw]) + '|' + urenVoornaam_(r[km])] = true;
+    if (String(r[ks]).trim().toLowerCase() !== 'akkoord') return;
+    set[urenIso_(r[kw]) + '|' + urenVoornaam_(r[km])] = true;
+    set[urenIso_(r[kw]) + '|' + urenHeleNaam_(r[km])] = true; // "Erik Jan" en "Erik-Jan" zijn dezelfde
   });
   return set;
 }
-function urenWeekAkkoord_(set, datum, wie) { return !!set[urenMaandag_(datum) + '|' + urenVoornaam_(wie)]; }
+function urenHeleNaam_(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, ''); }
+function urenWeekAkkoord_(set, datum, wie) {
+  var w = urenMaandag_(datum);
+  return !!(set[w + '|' + urenHeleNaam_(wie)] || set[w + '|' + urenVoornaam_(wie)]);
+}
 
 function urenZelfde_(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
 function urenUurTekst_(u) { return String(u).replace('.', ',') + ' uur'; }
