@@ -100,3 +100,14 @@ table.lijst th { color: var(--zacht); font-weight: 600; }
 
 .laden { position: fixed; right: 20px; bottom: 20px; background: var(--antraciet); color: #fff; padding: 8px 14px; border-radius: 8px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--antraciet); color: #fff; padding: 10px 16px; border-radius: 8px; }
+
+.verlofvak { background: #fff; border-radius: 12px; padding: 18px 20px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+.verlofkop { display: flex; align-items: center; justify-content: space-between; }
+.verlofkop h2 { margin: 0; }
+table.verlof { width: 100%; border-collapse: collapse; margin-top: 10px; }
+table.verlof th, table.verlof td { padding: 6px 8px; border-bottom: 1px solid var(--lijn); text-align: right; white-space: nowrap; }
+table.verlof th { color: var(--zacht); font-weight: 600; font-size: 12px; }
+table.verlof td.nm, table.verlof th:first-child { text-align: left; font-weight: 600; }
+table.verlof td.over { font-size: 15px; }
+table.verlof td.over.let { background: var(--let-l); } table.verlof td.over.fout { background: var(--fout-l); color: var(--fout); }
+table.verlof .mnd { color: var(--zacht); font-size: 12px; }

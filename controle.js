@@ -48,7 +48,7 @@
 
   /* ---------- schermen ---------- */
   function scherm(n) {
-    ['Login', 'Week', 'Instel'].forEach((s) => { $('scherm' + s).hidden = s !== n; });
+    ['Login', 'Week', 'Instel', 'Verlof'].forEach((s) => { $('scherm' + s).hidden = s !== n; });
     $('weekNav').hidden = n !== 'Week'; $('kopRechts').hidden = n === 'Login';
   }
   function toonLogin(fout) { scherm('Login'); $('lFout').hidden = !fout; $('lFout').textContent = fout || ''; setTimeout(() => $('lNaam').focus(), 50); }
@@ -99,7 +99,13 @@
       if (!per[sl]) { per[sl] = Object.assign({ sl: sl, naam: String(naam).trim(), bmId: '', rol: '', dagen: {} }, extra || {}); personen.push(per[sl]); }
       return per[sl];
     };
-    (W.medewerkers || []).forEach((m) => voeg(m.naam, { bmId: m.bmId, rol: m.rol, bus: m.bus }));
+    // Iedereen: medewerkers uit de app, collega's van de verlofkaart en wie er in de planning/uren/ritten staat.
+    // Behalve de zzp'ers (geen urencontrole en geen verlof).
+    const ZZP = /^(eddie|martin)$/;
+    const voegMw = (naam, extra) => (ZZP.test(voornaam(naam)) ? null : voeg(naam, extra));
+    (W.medewerkers || []).forEach((m) => voegMw(m.naam, { bmId: m.bmId, rol: m.rol, bus: m.bus }));
+    (W.contract || []).forEach((c) => voegMw(c.wie));
+    [W.uren, W.werkbonnen, W.planning, W.verlof, W.ritten].forEach((l) => (l || []).forEach((x) => { if (x.wie) voegMw(x.wie); }));
     const bijBm = {};
     personen.forEach((p) => { if (p.bmId) bijBm[String(p.bmId)] = p; });
     const vind = (wie, mwId) => (mwId && bijBm[String(mwId)]) || per[voornaam(wie)] || null;
@@ -238,9 +244,7 @@
     let h = '<thead><tr><th>Medewerker</th>' + toonDagen.map((d) => '<th class="dag' + (d === W.vandaag ? ' vandaag' : '') + '">' + DAGEN[W.dagen.indexOf(d)] + ' ' + kortDatum(d) + '</th>').join('') + '<th>Week</th><th>Akkoord</th></tr></thead><tbody>';
     W.personen.forEach((p) => {
       const akk = W.akkoordVan[p.sl];
-      const leeg = !p.totaal && !p.verlofTot && !p.heeftBus;
-      if (alleen && (!p.ergste || (akk && akk.status === 'akkoord'))) return;
-      if (leeg && !p.contract && /beheer|kantoor/i.test(p.rol)) return; // kantoor zonder uren en zonder bus: niet tonen
+            if (alleen && (!p.ergste || (akk && akk.status === 'akkoord'))) return;
       h += '<tr class="' + (akk && akk.status === 'akkoord' ? 'akkoord' : '') + '"><td class="naam" data-p="' + p.sl + '">' + esc(p.naam) +
         '<div class="klein">' + (p.contract && p.contract.week ? getal(p.contract.week) + ' u/week' : 'contract onbekend') + (p.heeftBus ? ' · bus' : '') + '</div></td>';
       toonDagen.forEach((d) => {
@@ -352,12 +356,42 @@
       const bm = (W.verlofMaand || {})[m + '|' + p.bmId];
       return '<tr><td>' + MAANDEN[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4) + '</td><td>' + (kaart != null ? getal(kaart) + ' u' : '–') + '</td><td>' + (bm != null ? getal(bm) + ' u' : '–') + '</td></tr>';
     }).join('') + '</table><p class="klein">Verlofkaart = ingelezen Excel (Instellingen). Bouwmakers = verlof in de planning.</p>';
+    if (p.contract && p.contract.recht) { const s = saldo(p.contract); h += '<p><b>Verlof nog over: ' + getal(s.over) + ' uur</b> <span class="klein">(recht ' + getal(p.contract.recht) + ', opgenomen ' + getal(s.opgenomen) + (p.contract.vakanties ? ', gepland ' + getal(p.contract.vakanties) : '') + ')</span></p>'; }
     if (p.thuis) h += '<p class="klein">Bus vertrekt meestal vanaf: ' + esc(p.thuis) + '</p>';
     const alle = W.dagen.map((d) => p.dagen[d]).filter((D) => D.meldingen.length);
     if (alle.length) h += '<h3>Punten deze week</h3><ul class="meldingen">' + alle.map((D) => D.meldingen.map((m) => '<li class="' + m.niveau + '"><b>' + DAGEN[W.dagen.indexOf(D.datum)] + '</b> ' + esc(m.tekst) + '</li>').join('')).join('') + '</ul>';
     return h;
   }
   $('detail').addEventListener('click', (e) => { if (e.target.closest('.sluit')) { $('detail').hidden = true; gekozen = null; document.querySelectorAll('td.cel.gekozen').forEach((x) => x.classList.remove('gekozen')); } });
+
+  /* ---------- verlofsaldo ---------- */
+  // Nog over = recht (incl. vorig jaar) - opgenomen (som van de maanden op de kaart) - geplande vakanties (bijv. kerst).
+  function saldo(c) {
+    const opgenomen = Object.keys(c.maand || {}).reduce((s, k) => s + (Number(c.maand[k]) || 0), 0);
+    return { opgenomen, over: (Number(c.recht) || 0) - opgenomen - (Number(c.vakanties) || 0) };
+  }
+  $('knopVerlof').onclick = async () => {
+    if (!W) { const r = await api({ actie: 'controleWeek', van: maandag(new Date()) }); if (!r.ok) return; W = r; van = r.van; reken(); }
+    tekenVerlof(); scherm('Verlof');
+  };
+  $('verlofTerug').onclick = () => { scherm('Week'); tekenWeek(); };
+  function tekenVerlof() {
+    const lijst = (W.contract || []).slice().sort((a, b) => a.wie.localeCompare(b.wie));
+    const jaar = (lijst.find((c) => c.jaar) || {}).jaar || '';
+    const bijgewerkt = lijst.reduce((m, c) => (c.bijgewerkt > m ? c.bijgewerkt : m), '');
+    if (!lijst.length) { $('verlofLijst').innerHTML = '<p>Nog geen verlofkaart ingelezen. Ga naar Instellingen en kies het Excel-bestand.</p>'; return; }
+    let h = '<p class="zacht">Verlofkaart ' + esc(jaar) + (bijgewerkt ? ', ingelezen ' + esc(bijgewerkt.slice(8, 10) + '-' + bijgewerkt.slice(5, 7) + ' ' + bijgewerkt.slice(11)) : '') +
+      '. Nog over = recht min opgenomen min al geplande vakanties.</p><table class="verlof"><thead><tr><th>Collega</th><th>Uren/week</th><th>Over van vorig jaar</th><th>Recht ' + esc(jaar) + '</th><th>Opgenomen</th><th>Vakanties gepland</th><th>Nog over</th><th>In dagen</th>' +
+      MAANDEN.map((m) => '<th class="mnd">' + m + '</th>').join('') + '</tr></thead><tbody>';
+    lijst.forEach((c) => {
+      const s = saldo(c), dag = c.week ? c.week / 5 : 8;
+      const klasse = s.over < 0 ? 'fout' : s.over < 2 * dag ? 'let' : '';
+      h += '<tr><td class="nm">' + esc(c.wie) + '</td><td>' + getal(c.week) + '</td><td>' + getal(c.vorig) + '</td><td>' + getal(c.recht) + '</td><td>' + getal(s.opgenomen) + '</td><td>' + (c.vakanties ? getal(c.vakanties) : '') +
+        '</td><td class="over ' + klasse + '"><b>' + getal(s.over) + ' u</b></td><td>' + getal(Math.round(s.over / dag * 10) / 10) + '</td>' +
+        MAANDEN.map((m, i) => '<td class="mnd">' + (c.maand[i + 1] ? getal(c.maand[i + 1]) : '') + '</td>').join('') + '</tr>';
+    });
+    $('verlofLijst').innerHTML = h + '</tbody></table>';
+  }
 
   /* ---------- instellingen ---------- */
   $('knopInstel').onclick = () => {
@@ -382,8 +416,8 @@
       const bladen = await leesXlsx(await f.arrayBuffer());
       kaartRegels = verlofkaart(bladen, (W && W.medewerkers) || []);
       if (!kaartRegels.length) { $('kaartUitkomst').innerHTML = '<p class="fout">Geen verlofkaart gevonden in dit bestand (zocht een kolom "Naam" met de maanden jan t/m dec).</p>'; return; }
-      $('kaartUitkomst').innerHTML = '<table class="kaartlijst"><tr><th>Naam</th><th>Uren/week</th>' + MAANDEN.map((m) => '<th>' + m + '</th>').join('') + '</tr>' +
-        kaartRegels.map((r) => '<tr><td>' + esc(r.wie) + '</td><td>' + getal(r.week) + '</td>' + MAANDEN.map((m, i) => '<td>' + (r.maand[i + 1] ? getal(r.maand[i + 1]) : '') + '</td>').join('') + '</tr>').join('') +
+      $('kaartUitkomst').innerHTML = '<table class="kaartlijst"><tr><th>Naam</th><th>Uren/week</th><th>Recht</th><th>Opgenomen</th><th>Nog over</th></tr>' +
+        kaartRegels.map((r) => { const s = saldo(r); return '<tr><td>' + esc(r.wie) + '</td><td>' + getal(r.week) + '</td><td>' + getal(r.recht) + '</td><td>' + getal(s.opgenomen) + '</td><td>' + getal(s.over) + '</td></tr>'; }).join('') +
         '</table><div class="knoppen"><button id="kaartBewaar" class="hoofd">Deze ' + kaartRegels.length + ' bewaren</button></div>';
       $('kaartBewaar').onclick = async () => {
         const r = await api({ actie: 'controleContract', regels: kaartRegels });
@@ -406,6 +440,15 @@
         const kol = {};
         [r, r + 1].forEach((rr) => (g[rr] || []).forEach((c, j) => { const m = MND[norm(c)]; if (m && !kol[m] && j > 1) kol[m] = j; }));
         if (Object.keys(kol).length < 10) continue;
+        // Overige kolommen: vorig jaar (kop is een jaartal), recht ("totaal" voor de maanden), geplande vakanties
+        let kVorig = -1, jaar = 0, kRecht = -1, kVak = -1;
+        (g[r] || []).forEach((c, j) => { if (kVorig < 0 && /^20\d\d$/.test(String(c).trim()) && j < kol[1]) { kVorig = j; jaar = Number(c) + 1; } });
+        (g[r + 1] || []).forEach((c, j) => {
+          const t = norm(c);
+          if (kRecht < 0 && t === 'totaal' && j < kol[1]) kRecht = j;
+          if (kVak < 0 && /^vakantie/.test(t) && j > kol[12]) kVak = j;
+        });
+        const num = (rij, j) => { if (j < 0) return 0; const v = Number(String(rij[j] == null ? '' : rij[j]).replace(',', '.')); return isFinite(v) ? v : 0; };
         const regels = [];
         for (let rr = r + 1; rr < g.length; rr++) {
           const naam = String((g[rr] || [])[0] || '').trim();
@@ -415,7 +458,7 @@
           if (!week || /^\d/.test(naam)) continue;
           const maand = {};
           for (let m = 1; m <= 12; m++) { const v = Number(String((g[rr] || [])[kol[m]] == null ? '' : g[rr][kol[m]]).replace(',', '.')); maand[m] = isFinite(v) ? v : 0; }
-          regels.push({ wie: naam, week: week, maand: maand });
+          regels.push({ wie: naam, week: week, maand: maand, recht: num(g[rr], kRecht), vorig: num(g[rr], kVorig), vakanties: num(g[rr], kVak), jaar: jaar });
         }
         const score = regels.filter((x) => bekend.has(voornaam(x.wie))).length * 100 + regels.length;
         if (score > besteScore) { besteScore = score; beste = regels; }

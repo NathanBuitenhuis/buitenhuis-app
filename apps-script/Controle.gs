@@ -26,7 +26,7 @@ var CT = {
   ritten: { naam: 'Ritten', kop: ['Datum', 'Voertuig', 'Medewerker', 'Kenteken', 'Start', 'Eind', 'Van', 'Naar', 'Km', 'Rijtijd', 'Stilstaan', 'Bijgewerkt'] },
   verlof: { naam: 'Verlof', kop: ['Datum', 'Medewerker ID', 'Medewerker', 'Soort', 'Start', 'Eind', 'Bijgewerkt'] },
   akkoord: { naam: 'Urencontrole', kop: ['Week', 'Medewerker', 'Status', 'Opmerking', 'Door', 'Tijd'] },
-  contract: { naam: 'Contracturen', kop: ['Medewerker', 'Uren per week', 'jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec', 'Bijgewerkt'] },
+  contract: { naam: 'Contracturen', kop: ['Medewerker', 'Uren per week', 'jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec', 'Bijgewerkt', 'Recht', 'Vorig jaar', 'Vakanties gepland', 'Jaar'] },
 };
 
 /* ---------- sync (iMac) ---------- */
@@ -199,7 +199,9 @@ function controleWeek_(van) {
   var contract = controleLees_(CT.contract).map(function (r) {
     var m = {};
     ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'].forEach(function (x, i) { m[i + 1] = Number(String(r[x]).replace(',', '.')) || 0; });
-    return { wie: String(r.Medewerker), week: Number(String(r['Uren per week']).replace(',', '.')) || 0, maand: m, bijgewerkt: String(r.Bijgewerkt) };
+    var g = function (k) { return Number(String(r[k] == null ? '' : r[k]).replace(',', '.')) || 0; };
+    return { wie: String(r.Medewerker), week: g('Uren per week'), maand: m, bijgewerkt: String(r.Bijgewerkt),
+      recht: g('Recht'), vorig: g('Vorig jaar'), vakanties: g('Vakanties gepland'), jaar: g('Jaar') };
   });
 
   return { ok: true, van: van, dagen: dagen, vandaag: urenVandaag_(), medewerkers: medewerkers, uren: uren, werkbonnen: werkbonnen, planning: planning,
@@ -242,10 +244,12 @@ function controleContract_(regels) {
   var sh = controleTab_(CT.contract), n = sh.getLastRow();
   var rijen = regels.filter(function (r) { return r && String(r.wie || '').trim(); }).map(function (r) {
     var m = r.maand || {};
-    return [controleVeilig_(String(r.wie).trim()), Number(r.week) || 0].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (i) { return Number(m[i]) || 0; })).concat([nu]);
+    return [controleVeilig_(String(r.wie).trim()), Number(r.week) || 0].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (i) { return Number(m[i]) || 0; }))
+      .concat([nu, Number(r.recht) || 0, Number(r.vorig) || 0, Number(r.vakanties) || 0, Number(r.jaar) || '']);
   });
   if (!rijen.length) return { ok: false, fout: 'Geen regels gevonden.' };
-  if (n > 1) sh.getRange(2, 1, n - 1, CT.contract.kop.length).clearContent();
+  sh.getRange(1, 1, 1, CT.contract.kop.length).setValues([CT.contract.kop]).setFontWeight('bold');
+  if (n > 1) sh.getRange(2, 1, n - 1, Math.max(CT.contract.kop.length, sh.getLastColumn())).clearContent();
   sh.getRange(2, 1, rijen.length, CT.contract.kop.length).setValues(rijen);
   return { ok: true, aantal: rijen.length };
 }
