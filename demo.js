@@ -44,6 +44,9 @@
   const PLAN = [
     { datum: iso(0), start: '08:00', eind: '10:00', mwId: '18', wie: 'Joas', wo: '1', nr: 'W-09001', klant: 'Voorbeeldpark', adres: 'Kavel 12, Apeldoorn', oms: 'Onderhoud cv-ketel, sleutel bij receptie' },
     { datum: iso(0), start: '11:00', eind: '13:00', mwId: '18', wie: 'Joas', wo: '2', nr: 'W-09002', klant: 'Testcamping', adres: 'Plaats 48, Epe', oms: 'Aanwezig tussen 11.00-13.00 uur afgesproken. Lekkage onder chalet.' },
+    { datum: iso(0), start: '08:00', eind: '12:00', mwId: '21', wie: 'Bert', wo: '3', nr: 'W-09003', klant: 'Voorbeeldpark', adres: 'Kavel 7, Apeldoorn', oms: 'Gasaansluiting voorbereiden' },
+    { datum: iso(0), start: '13:00', eind: '17:00', mwId: '21', wie: 'Bert', wo: '2', nr: 'W-09002', klant: 'Testcamping', adres: 'Plaats 48, Epe', oms: 'Waterleiding onder chalet vervangen' },
+    { datum: iso(1), start: '08:00', eind: '17:00', mwId: '21', wie: 'Bert', wo: '3', nr: 'W-09003', klant: 'Voorbeeldpark', adres: 'Kavel 7, Apeldoorn', oms: 'Gasaansluiting nieuwe stacaravan' },
     { datum: iso(1), start: '08:00', eind: '17:00', mwId: '18', wie: 'Joas', wo: '3', nr: 'W-09003', klant: 'Voorbeeldpark', adres: 'Kavel 7, Apeldoorn', oms: 'Gasaansluiting nieuwe stacaravan' },
   ];
   const perId = {};
