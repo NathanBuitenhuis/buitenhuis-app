@@ -441,7 +441,8 @@
   function kaartVan(jaar) {
     const kj = (V.contract.find((c) => c.jaar) || {}).jaar || 0;
     const per = {}, namen = [];
-    const voeg = (naam) => { const sl = voornaam(naam); if (!sl || /^(eddie|martin)$/.test(sl)) return null; if (!per[sl]) { per[sl] = { sl, naam: String(naam).trim(), maand: {}, regels: [] }; namen.push(per[sl]); } return per[sl]; };
+    // Geen verlofkaart voor de zzp'ers en voor Nathan (eigenaar), op verzoek van Nathan.
+    const voeg = (naam) => { const sl = voornaam(naam); if (!sl || /^(eddie|martin|nathan)$/.test(sl)) return null; if (!per[sl]) { per[sl] = { sl, naam: String(naam).trim(), maand: {}, regels: [] }; namen.push(per[sl]); } return per[sl]; };
     const bijBm = {};
     leerDubbel(V.medewerkers.map((m) => m.naam).concat(V.contract.map((c) => c.wie)));
     V.medewerkers.forEach((m) => { const p = voeg(m.naam); if (p && m.bmId) { bijBm[m.bmId] = p; p.bmId = m.bmId; } });
