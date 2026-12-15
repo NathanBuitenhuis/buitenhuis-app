@@ -48,7 +48,7 @@
   /* ---------- schermen ---------- */
   const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan', 'Tekening'];
   /* Onderste balk = groepen. Werk en Kantoor hebben bovenaan een keuze tussen schermen. */
-  const GROEPEN = { Planning: ['Planning'], Werk: ['Geboekt', 'Opname', 'Keuring', 'Lijst'], Bus: ['Bus'], Kantoor: ['Scan', 'Tekening', 'Voorraad'] };
+  const GROEPEN = { Planning: ['Planning'], Werk: ['Geboekt', 'Opname', 'Keuring', 'Tekening', 'Lijst'], Bus: ['Bus'], Kantoor: ['Scan', 'Voorraad'] };
   const GROEP_VAN = {};
   Object.keys(GROEPEN).forEach((g) => GROEPEN[g].forEach((t) => { GROEP_VAN[t] = g; }));
   const laatsteInGroep = {};
