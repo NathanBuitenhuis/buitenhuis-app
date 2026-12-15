@@ -24,6 +24,7 @@ window.CONTROLE_DEMO = (function () {
     { id: 'VA-demo2', tijd: iso(nu) + ' 07:55', wie: 'Kees', van: over(3), tot: over(3), uren: 2, soort: 'Dokter / tandarts', opm: '', status: 'aangevraagd', door: '', reden: '', inPlanning: false },
     { id: 'ZK-demo3', tijd: iso(nu) + ' 07:05', wie: 'Jan', van: iso(nu), tot: '', uren: 0, soort: 'Ziek', opm: 'Griep', status: 'ziek', door: '', reden: '', inPlanning: false },
   ];
+  let planMaken = [];
   let akkoord = [], boekingen = [], recht = [], contract = [
     { wie: 'Jan', week: 40, maand: { 12: 16 } }, { wie: 'Piet', week: 40, maand: { 12: 8 } }, { wie: 'Kees', week: 32, maand: {} },
     { wie: 'Henk', week: 40, maand: { 12: 24 } }, { wie: 'Sanne', week: 36, maand: {} }, { wie: 'Tom', week: 40, maand: {} },
@@ -36,12 +37,12 @@ window.CONTROLE_DEMO = (function () {
     const uren = [], werkbonnen = [], planning = [], verlof = [], ritten = [];
     MW.forEach((m, mi) => {
       dagen.slice(0, 5).forEach((d, di) => {
-        if (d > vandaag) { const k = KLUS[(mi + di) % KLUS.length]; planning.push({ datum: d, start: '08:00', eind: '16:30', wie: m.naam, mwId: m.bmId, nr: k.nr, klant: k.klant, adres: k.adres }); return; }
+        if (d > vandaag) { const k = KLUS[(mi + di) % KLUS.length]; planning.push({ datum: d, start: '08:00', eind: '16:30', wie: m.naam, mwId: m.bmId, wo: k.nr.slice(2), nr: k.nr, klant: k.klant, adres: k.adres }); return; }
         const zaad = (mi * 7 + di * 3) % 11;
         const k = KLUS[(mi + di) % KLUS.length];
         if (m.naam === 'Henk' && di === 1) { verlof.push({ datum: d, mwId: m.bmId, wie: m.naam, soort: 'Vakantie', start: '08:00', eind: '17:00' }); return; }
         if (m.naam === 'Kees' && di === 4) return; // vrije dag (32 uur)
-        planning.push({ datum: d, start: '08:00', eind: '16:30', wie: m.naam, mwId: m.bmId, nr: k.nr, klant: k.klant, adres: k.adres });
+        planning.push({ datum: d, start: '08:00', eind: '16:30', wie: m.naam, mwId: m.bmId, wo: k.nr.slice(2), nr: k.nr, klant: k.klant, adres: k.adres });
         // bus: thuis -> zaak -> klus -> zaak -> thuis
         const vertrek = 7 * 60 + 10 + zaad * 3, terug = 16 * 60 + 35 + zaad * 4;
         const bus = (m.naam !== 'Tom' || di !== 2);
@@ -69,17 +70,26 @@ window.CONTROLE_DEMO = (function () {
     return { ok: true, van, dagen, vandaag, medewerkers: MW, uren, werkbonnen, planning, verlof, verlofMaand: vm, ritten,
       rittenBijgewerkt: vandaag + ' 09:05', akkoord: akkoord.filter((a) => a.week === van), contract,
       boekingen: boekingen.filter((b) => dagen.indexOf(b.datum) >= 0), teams: TEAMS,
-      ziek: aanvragen.filter((x) => (x.status === 'ziek' || x.status === 'beter') && x.van <= dagen[6] && (!x.tot || x.tot >= dagen[0])) };
+      ziek: aanvragen.filter((x) => (x.status === 'ziek' || x.status === 'beter') && x.van <= dagen[6] && (!x.tot || x.tot >= dagen[0])), planMaken: planMaken.slice() };
   }
 
   return async function (req) {
     await new Promise((r) => setTimeout(r, 150));
     if (req.actie === 'controleLogin') return req.pin ? { ok: true, controleSleutel: 'demo' } : { ok: false, fout: 'Naam of pincode klopt niet.' };
+    if (req.actie === 'controlePlanWerkorders') return { ok: true, werkorders: KLUS.map((k) => ({ id: k.nr.slice(2), nr: k.nr, klant: k.klant, adres: k.adres, plaats: '' })) };
+    if (req.actie === 'controlePlanBewaar') {
+      if (req.soort !== 'weg' && (!req.wo || !req.start || !req.eind)) return { ok: false, fout: 'Kies een werkorder.' };
+      const id = 'PL-' + Date.now().toString(36);
+      planMaken.push({ id, soort: req.soort, datum: req.soort === 'weg' ? req.oud.datum : req.datum, start: req.soort === 'weg' ? req.oud.start : req.start, eind: req.soort === 'weg' ? req.oud.eind : req.eind,
+        mwId: req.mwId, wie: req.wie, wo: req.wo || (req.oud && req.oud.wo) || '', nr: req.nr, klant: req.klant, oud: req.oud || null, status: 'nieuw', melding: '' });
+      return { ok: true, id };
+    }
+    if (req.actie === 'controlePlanIntrekken') { const x = planMaken.find((y) => y.id === req.id); if (x) x.status = 'ingetrokken'; return { ok: true }; }
     if (req.actie === 'controleWeek') {
       const w = week(req.van), afd = (location.search.match(/[?&]afd=(\w+)/) || [])[1]; // ?afd=VT: zoals een afdelingshoofd het ziet
       if (!afd) return w;
       const in_ = (x) => TEAMS.some((t) => t.team === afd && (t.wie === (x.wie || x.naam) || t.mwId === x.mwId || t.mwId === x.bmId));
-      ['medewerkers', 'uren', 'werkbonnen', 'planning', 'verlof', 'ritten', 'akkoord', 'contract', 'boekingen', 'ziek'].forEach((k) => { w[k] = (w[k] || []).filter(in_); });
+      ['medewerkers', 'uren', 'werkbonnen', 'planning', 'verlof', 'ritten', 'akkoord', 'contract', 'boekingen', 'ziek', 'planMaken'].forEach((k) => { w[k] = (w[k] || []).filter(in_); });
       w.teams = TEAMS.filter((t) => t.team === afd); w.afdeling = afd; return w;
     }
     if (req.actie === 'controleAkkoord') {
@@ -95,7 +105,7 @@ window.CONTROLE_DEMO = (function () {
     if (req.actie === 'controleRecht') { recht = recht.filter((r) => !(r.jaar === req.jaar && r.wie === req.wie)); recht.push({ jaar: req.jaar, wie: req.wie, recht: req.recht }); return { ok: true }; }
     if (req.actie === 'verlofControleLijst') {
       const afd = (location.search.match(/[?&]afd=(\w+)/) || [])[1];
-      return { ok: true, afdeling: afd || '', aanvragen: aanvragen.filter((x) => !afd || ((x.status === 'ziek' || x.status === 'beter') && TEAMS.some((t) => t.team === afd && t.wie === x.wie))) };
+      return { ok: true, afdeling: afd || '', aanvragen: aanvragen.filter((x) => !afd || TEAMS.some((t) => t.team === afd && t.wie === x.wie)) };
     }
     if (req.actie === 'verlofControleZiek') {
       if (aanvragen.some((x) => x.status === 'ziek' && x.wie === req.wie)) return { ok: false, fout: req.wie + ' staat al ziek gemeld.' };
