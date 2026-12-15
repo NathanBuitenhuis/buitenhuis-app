@@ -129,36 +129,36 @@ function scanAfronden_(id, map, req, wie) {
 }
 
 /* ---------- Claude leest het papier uit ----------
- * Claude antwoordt via een vast "formulier" (tool use met input_schema). De API geeft dan zelf
- * nette JSON terug, dus een aanhalingsteken in een maat (2,40") of een lang antwoord kan de
- * uitkomst niet meer breken. Alle pagina's gaan mee. Lukt het niet, dan één keer opnieuw.
+ * Claude antwoordt in een vast JSON-schema (structured outputs, output_config.format). De API
+ * zorgt dan zelf voor geldige JSON, dus een aanhalingsteken in een maat (2,40") kan de uitkomst
+ * niet meer breken. Alle pagina's gaan mee. Lukt het niet, dan één keer opnieuw.
+ * (Geforceerd tool use met tool_choice kan niet op claude-opus-5-5: dat geeft een 400.)
  */
 var SCAN_MAX_FOTOS = 40;
-var SCAN_TOOL = {
-  name: 'opname_vastleggen',
-  description: 'Leg vast wat er op de gescande papieren opname staat.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      werkorderNr: { type: 'string', description: 'W- plus de cijfers zoals geprint, bijv. W-03529. Leeg als je het niet ziet.' },
-      klant: { type: 'string' },
-      adres: { type: 'string' },
-      omschrijving: { type: 'string', description: 'De werkzaamheden in korte, nette Nederlandse zinnen voor een offerte.' },
-      materiaal: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: { oms: { type: 'string' }, aantal: { type: ['number', 'null'] }, eenheid: { type: 'string', description: 'st, m, m2, set, ...' } },
-          required: ['oms']
-        }
-      },
-      uren: { type: ['number', 'null'], description: 'Totaal aantal uren (halve dag = 4, dag = 8).' },
-      personen: { type: ['number', 'null'], description: 'Aantal man.' },
-      km: { type: ['number', 'null'], description: 'Alleen als het er staat.' },
-      navragen: { type: 'array', items: { type: 'string' }, description: 'Wat onleesbaar, onduidelijk of ontbrekend is, kort per punt.' }
+var SCAN_GETAL_OF_LEEG = { anyOf: [{ type: 'number' }, { type: 'null' }] };
+var SCAN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    werkorderNr: { type: 'string', description: 'W- plus de cijfers zoals geprint, bijv. W-03529. Leeg als je het niet ziet.' },
+    klant: { type: 'string' },
+    adres: { type: 'string' },
+    omschrijving: { type: 'string', description: 'De werkzaamheden in korte, nette Nederlandse zinnen voor een offerte.' },
+    materiaal: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { oms: { type: 'string' }, aantal: SCAN_GETAL_OF_LEEG, eenheid: { type: 'string', description: 'st, m, m2, set, ...' } },
+        required: ['oms', 'aantal', 'eenheid']
+      }
     },
-    required: ['werkorderNr', 'klant', 'omschrijving', 'materiaal', 'navragen']
-  }
+    uren: { anyOf: [{ type: 'number' }, { type: 'null' }], description: 'Totaal aantal uren (halve dag = 4, dag = 8).' },
+    personen: { anyOf: [{ type: 'number' }, { type: 'null' }], description: 'Aantal man.' },
+    km: { anyOf: [{ type: 'number' }, { type: 'null' }], description: 'Alleen als het er staat.' },
+    navragen: { type: 'array', items: { type: 'string' }, description: 'Wat onleesbaar, onduidelijk of ontbrekend is, kort per punt.' }
+  },
+  required: ['werkorderNr', 'klant', 'adres', 'omschrijving', 'materiaal', 'uren', 'personen', 'km', 'navragen']
 };
 function scanUitlezen_(fotos, pdfs) {
   var p = PropertiesService.getScriptProperties();
@@ -176,13 +176,12 @@ function scanUitlezen_(fotos, pdfs) {
     'Dit is een gescande papieren opname van Buitenhuis Recreatie Techniek (installatiebedrijf voor stacaravans, chalets en recreatieparken). ' +
     'Het is een geprinte werkorder met W-nummer, klant en adres. De monteur heeft er met de hand op geschreven wat er moet gebeuren, welk materiaal nodig is en hoeveel uur het kost. ' +
     (n > 1 ? 'Alle ' + n + ' pagina\'s horen bij dezelfde opname: neem alles van alle pagina\'s mee in één antwoord. ' : '') + '\n' +
-    'Lees alles zorgvuldig, ook het handschrift, en vul het formulier opname_vastleggen in. ' +
-    'materiaal = elk artikel apart met aantal en eenheid. Verzin niets: wat je niet kunt lezen zet je bij navragen.' });
+    'Lees alles zorgvuldig, ook het handschrift. werkorderNr altijd als W- plus de cijfers zoals geprint. ' +
+    'materiaal = elk artikel apart met aantal en eenheid. uren = totaal als getal. Verzin niets: wat je niet kunt lezen zet je bij navragen.' });
   var body = JSON.stringify({
     model: p.getProperty('SCAN_MODEL') || (typeof AI_MODEL !== 'undefined' ? AI_MODEL : SCAN_MODEL_STANDAARD),
-    max_tokens: 8000,
-    tools: [SCAN_TOOL],
-    tool_choice: { type: 'tool', name: SCAN_TOOL.name },
+    max_tokens: 16000,
+    output_config: { format: { type: 'json_schema', schema: SCAN_SCHEMA } },
     messages: [{ role: 'user', content: inhoud }]
   });
   var fout = null;
@@ -199,13 +198,12 @@ function scanVraagAi_(sleutel, body) {
     headers: { 'x-api-key': sleutel, 'anthropic-version': '2023-06-01' }, payload: body
   });
   var code = res.getResponseCode(), tekst = res.getContentText();
-  if (code !== 200) throw new Error('AI gaf fout ' + code + ': ' + tekst.slice(0, 200));
+  if (code !== 200) throw new Error('AI gaf fout ' + code + ': ' + tekst.slice(0, 300));
   var antw = JSON.parse(tekst);
   if (antw.stop_reason === 'max_tokens') throw new Error('antwoord van de AI was te lang en is afgebroken');
-  var blok = (antw.content || []).filter(function (c) { return c.type === 'tool_use' && c.input; })[0];
-  if (blok) return blok.input;
-  // terugval: oud antwoord als tekst met JSON
-  var m = (antw.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join('').match(/\{[\s\S]*\}/);
+  if (antw.stop_reason === 'refusal') throw new Error('AI weigerde deze scan te lezen');
+  var t = (antw.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join('');
+  var m = t.match(/\{[\s\S]*\}/);
   if (!m) throw new Error('AI gaf geen gegevens terug');
   return JSON.parse(m[0]);
 }
