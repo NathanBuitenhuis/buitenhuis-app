@@ -26,7 +26,9 @@ var CT = {
   ritten: { naam: 'Ritten', kop: ['Datum', 'Voertuig', 'Medewerker', 'Kenteken', 'Start', 'Eind', 'Van', 'Naar', 'Km', 'Rijtijd', 'Stilstaan', 'Bijgewerkt'] },
   verlof: { naam: 'Verlof', kop: ['Datum', 'Medewerker ID', 'Medewerker', 'Soort', 'Start', 'Eind', 'Bijgewerkt'] },
   akkoord: { naam: 'Urencontrole', kop: ['Week', 'Medewerker', 'Status', 'Opmerking', 'Door', 'Tijd'] },
-  contract: { naam: 'Contracturen', kop: ['Medewerker', 'Uren per week', 'jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec', 'Bijgewerkt', 'Recht', 'Vorig jaar', 'Vakanties gepland', 'Jaar'] },
+  contract: { naam: 'Contracturen', kop: ['Medewerker', 'Uren per week', 'jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec', 'Bijgewerkt', 'Recht', 'Vorig jaar', 'Vakanties gepland', 'Jaar', 'Ouderdom'] },
+  boek: { naam: 'Verlofboekingen', kop: ['ID', 'Datum', 'Medewerker', 'Uren', 'Soort', 'Opmerking', 'Door', 'Tijd'] },
+  recht: { naam: 'Verlofrecht', kop: ['Jaar', 'Medewerker', 'Recht', 'Opmerking', 'Door', 'Tijd'] },
 };
 
 /* ---------- sync (iMac) ---------- */
@@ -87,6 +89,9 @@ function controleActie_(req) {
     if (a === 'controleWeek') return controleWeek_(String(req.van || ''));
     if (a === 'controleAkkoord') return controleAkkoord_(req, wie);
     if (a === 'controleContract') return controleContract_(req.regels || []);
+    if (a === 'controleVerlofAlles') return controleVerlofAlles_();
+    if (a === 'controleVerlofBoek') return controleVerlofBoek_(req, wie);
+    if (a === 'controleRecht') return controleRecht_(req, wie);
     return { ok: false, fout: 'Onbekende actie' };
   } catch (e) {
     console.error('Controle fout: ' + (e && e.stack || e));
@@ -196,15 +201,11 @@ function controleWeek_(van) {
   var akkoord = controleLees_(CT.akkoord).filter(function (r) { return String(r.Week) === van; })
     .map(function (r) { return { wie: String(r.Medewerker), status: String(r.Status), opm: String(r.Opmerking), door: String(r.Door), tijd: String(r.Tijd) }; });
 
-  var contract = controleLees_(CT.contract).map(function (r) {
-    var m = {};
-    ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'].forEach(function (x, i) { m[i + 1] = Number(String(r[x]).replace(',', '.')) || 0; });
-    var g = function (k) { return Number(String(r[k] == null ? '' : r[k]).replace(',', '.')) || 0; };
-    return { wie: String(r.Medewerker), week: g('Uren per week'), maand: m, bijgewerkt: String(r.Bijgewerkt),
-      recht: g('Recht'), vorig: g('Vorig jaar'), vakanties: g('Vakanties gepland'), jaar: g('Jaar') };
-  });
+  var contract = controleContractLees_();
 
-  return { ok: true, van: van, dagen: dagen, vandaag: urenVandaag_(), medewerkers: medewerkers, uren: uren, werkbonnen: werkbonnen, planning: planning,
+  var boekingen = controleBoekingen_().filter(function (b) { return inWeek(b.datum); });
+
+  return { ok: true, van: van, dagen: dagen, vandaag: urenVandaag_(), medewerkers: medewerkers, boekingen: boekingen, uren: uren, werkbonnen: werkbonnen, planning: planning,
     verlof: verlof, verlofMaand: verlofMaand, ritten: ritten, rittenBijgewerkt: rittenTot, akkoord: akkoord, contract: contract };
 }
 
@@ -245,13 +246,77 @@ function controleContract_(regels) {
   var rijen = regels.filter(function (r) { return r && String(r.wie || '').trim(); }).map(function (r) {
     var m = r.maand || {};
     return [controleVeilig_(String(r.wie).trim()), Number(r.week) || 0].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (i) { return Number(m[i]) || 0; }))
-      .concat([nu, Number(r.recht) || 0, Number(r.vorig) || 0, Number(r.vakanties) || 0, Number(r.jaar) || '']);
+      .concat([nu, Number(r.recht) || 0, Number(r.vorig) || 0, Number(r.vakanties) || 0, Number(r.jaar) || '', Number(r.ouderdom) || 0]);
   });
   if (!rijen.length) return { ok: false, fout: 'Geen regels gevonden.' };
   sh.getRange(1, 1, 1, CT.contract.kop.length).setValues([CT.contract.kop]).setFontWeight('bold');
   if (n > 1) sh.getRange(2, 1, n - 1, Math.max(CT.contract.kop.length, sh.getLastColumn())).clearContent();
   sh.getRange(2, 1, rijen.length, CT.contract.kop.length).setValues(rijen);
   return { ok: true, aantal: rijen.length };
+}
+
+
+/* ---------- verlofkaart (automatisch) ---------- */
+function controleContractLees_() {
+  return controleLees_(CT.contract).map(function (r) {
+    var m = {};
+    ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'].forEach(function (x, i) { m[i + 1] = Number(String(r[x]).replace(',', '.')) || 0; });
+    var g = function (k) { return Number(String(r[k] == null ? '' : r[k]).replace(',', '.')) || 0; };
+    return { wie: String(r.Medewerker), week: g('Uren per week'), maand: m, bijgewerkt: String(r.Bijgewerkt),
+      recht: g('Recht'), vorig: g('Vorig jaar'), vakanties: g('Vakanties gepland'), jaar: g('Jaar'), ouderdom: g('Ouderdom') };
+  });
+}
+
+function controleBoekingen_() {
+  return controleLees_(CT.boek).filter(function (r) { return r.ID && r.Soort !== 'weg'; }).map(function (r) {
+    return { id: String(r.ID), datum: String(r.Datum), wie: String(r.Medewerker), uren: Number(String(r.Uren).replace(',', '.')) || 0, soort: String(r.Soort), opm: String(r.Opmerking), door: String(r.Door), tijd: String(r.Tijd) };
+  });
+}
+// Alles wat de pagina nodig heeft om de verlofkaart van elk jaar zelf uit te rekenen.
+function controleVerlofAlles_() {
+  var mwT = beheerTabel_(beheerMwBlad_()), ni = beheerKolom_(mwT.kop, BEHEER_NAAM_KOLOM), ii = beheerKolom_(mwT.kop, ['bouwmakers id']);
+  return {
+    ok: true, vandaag: urenVandaag_(),
+    medewerkers: mwT.rijen.filter(function (r) { return String(r[ni]).trim(); }).map(function (r) { return { naam: String(r[ni]).trim(), bmId: ii >= 0 ? String(r[ii]) : '' }; }),
+    verlof: controleLees_(CT.verlof).map(function (r) { return { datum: String(r.Datum), mwId: String(r['Medewerker ID']), wie: String(r.Medewerker), soort: String(r.Soort), start: String(r.Start), eind: String(r.Eind) }; }),
+    boekingen: controleBoekingen_(),
+    recht: controleLees_(CT.recht).map(function (r) { return { jaar: Number(r.Jaar) || 0, wie: String(r.Medewerker), recht: Number(String(r.Recht).replace(',', '.')) || 0, opm: String(r.Opmerking), door: String(r.Door) }; }),
+    contract: controleContractLees_(),
+  };
+}
+// Verlof met de hand bijboeken (bijv. tekort aan uren) of weer weghalen (zacht: Soort = 'weg').
+function controleVerlofBoek_(req, door) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = controleTab_(CT.boek), n = sh.getLastRow();
+    var nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm');
+    if (req.weg) {
+      var ids = n > 1 ? sh.getRange(2, 1, n - 1, 1).getDisplayValues() : [];
+      for (var i = 0; i < ids.length; i++) if (ids[i][0] === String(req.weg)) { var c = sh.getRange(i + 2, 5, 1, 4); c.setNumberFormat('@'); c.setValues([['weg', '', door, nu]]); return { ok: true }; }
+      return { ok: false, fout: 'Boeking niet gevonden.' };
+    }
+    var datum = String(req.datum || ''), wie = String(req.wie || '').trim(), uren = Number(String(req.uren).replace(',', '.'));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(datum) || !wie || !isFinite(uren) || !uren || Math.abs(uren) > 400) return { ok: false, fout: 'Datum, collega of uren klopt niet.' };
+    var rij = ['VB-' + Date.now().toString(36), datum, controleVeilig_(wie), String(uren), controleVeilig_(String(req.soort || 'Verlof').slice(0, 40)), controleVeilig_(String(req.opm || '').slice(0, 200)), door, nu];
+    var rng = sh.getRange(n + 1, 1, 1, rij.length); rng.setNumberFormat('@'); rng.setValues([rij]);
+    return { ok: true, id: rij[0] };
+  } finally { lock.releaseLock(); }
+}
+// Jaarrecht per collega vastleggen (overschrijft de berekening).
+function controleRecht_(req, door) {
+  var jaar = Number(req.jaar), wie = String(req.wie || '').trim(), recht = Number(String(req.recht).replace(',', '.'));
+  if (!(jaar > 2000) || !wie || !isFinite(recht)) return { ok: false, fout: 'Jaar, collega of recht klopt niet.' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = controleTab_(CT.recht), n = sh.getLastRow(), w = n > 1 ? sh.getRange(2, 1, n - 1, 2).getDisplayValues() : [];
+    var nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm'), plek = n + 1;
+    for (var i = 0; i < w.length; i++) if (Number(w[i][0]) === jaar && beheerNorm_(w[i][1]) === beheerNorm_(wie)) { plek = i + 2; break; }
+    var rij = [String(jaar), controleVeilig_(wie), String(recht), controleVeilig_(String(req.opm || '').slice(0, 200)), door, nu];
+    var rng = sh.getRange(plek, 1, 1, rij.length); rng.setNumberFormat('@'); rng.setValues([rij]);
+    return { ok: true };
+  } finally { lock.releaseLock(); }
 }
 
 /* ---------- hulp ---------- */

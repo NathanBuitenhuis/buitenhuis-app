@@ -85,6 +85,7 @@
 
   /* ---------- rekenen ---------- */
   function verlofUren(v) {
+    if (v.uren != null && v.uren !== '') return Number(v.uren) || 0; // met de hand geboekt
     const a = min(v.start), b = min(v.eind);
     if (a == null || b == null || b <= a) return 8;
     let m = b - a; if (m >= 6 * 60) m -= 60;
@@ -122,6 +123,7 @@
     (W.planning || []).forEach((x) => zet(vind(x.wie, x.mwId), x.datum, 'plan', x));
     (W.verlof || []).forEach((x) => zet(vind(x.wie, x.mwId), x.datum, AFWEZIG.test(x.soort) && !/eventueel/i.test(x.soort) ? 'verlof' : 'blok', x));
     (W.ritten || []).forEach((x) => zet(vind(x.wie), x.datum, 'ritten', x));
+    (W.boekingen || []).forEach((x) => zet(vind(x.wie), x.datum, 'verlof', Object.assign({ start: '', eind: '' }, x)));
 
     personen.forEach((p) => {
       // Thuisadres = waar de bus 's ochtends het vaakst vertrekt (niet de zaak)
@@ -272,10 +274,19 @@
     if (a && a.status === 'akkoord') return '<div class="gedaan">✓ Akkoord</div><div class="klein">' + esc(a.door.split(' ')[0]) + ', ' + esc(a.tijd.slice(8, 10) + '-' + a.tijd.slice(5, 7)) + '</div><button data-akk="">Terugdraaien</button>';
     let h = '';
     if (a && a.status === 'vraag') h += '<div class="vraag">? Navragen</div><div class="klein">' + esc(a.opm) + '</div>';
-    return h + '<button class="ja" data-akk="akkoord">Akkoord</button><button data-akk="vraag">Navragen</button>';
+    h += '<button class="ja" data-akk="akkoord">Akkoord</button><button data-akk="vraag">Navragen</button>';
+    if (p.tekort > IN.marge / 60) h += '<div class="klein">' + getal(Math.round(p.tekort * 4) / 4) + ' u te weinig</div><button data-tekort="' + (Math.round(p.tekort * 4) / 4) + '">Als verlof boeken</button>';
+    return h;
   }
 
   $('weekTabel').addEventListener('click', async (e) => {
+    const tk = e.target.closest('button[data-tekort]');
+    if (tk) {
+      const p = W.personen.find((x) => x.sl === tk.closest('td').dataset.p);
+      const r = await api({ actie: 'controleVerlofBoek', datum: van, wie: p.naam, uren: Number(tk.dataset.tekort), soort: 'Tekort uren', opm: 'Week ' + weekNr(van) });
+      if (!r.ok) { toast(r.fout || 'Boeken lukte niet'); return; }
+      V = null; toast(getal(Number(tk.dataset.tekort)) + ' u verlof geboekt voor ' + p.naam); laadWeek(van); return;
+    }
     const knop = e.target.closest('button[data-akk]');
     if (knop) {
       const td = knop.closest('td'), p = W.personen.find((x) => x.sl === td.dataset.p), status = knop.dataset.akk;
@@ -364,33 +375,132 @@
   }
   $('detail').addEventListener('click', (e) => { if (e.target.closest('.sluit')) { $('detail').hidden = true; gekozen = null; document.querySelectorAll('td.cel.gekozen').forEach((x) => x.classList.remove('gekozen')); } });
 
-  /* ---------- verlofsaldo ---------- */
-  // Nog over = recht (incl. vorig jaar) - opgenomen (som van de maanden op de kaart) - geplande vakanties (bijv. kerst).
+  /* ---------- verlofkaart ---------- */
+  // Jaar van de ingelezen kaart: zoals op de kaart. Latere jaren: de pagina maakt de kaart zelf.
+  //   recht (vast te leggen per jaar, anders berekend) + over van vorig jaar
+  //   - opgenomen: verlof uit de Bouwmakers-planning (geen ziek) + met de hand geboekt (bijv. tekort aan uren)
+  //   - gepland: hetzelfde, maar na vandaag
+  const TELT = (soort) => AFWEZIG.test(soort) && !/eventueel|ziek/i.test(soort);
+  let V = null, vJaar = 0, vGekozen = '';
   function saldo(c) {
     const opgenomen = Object.keys(c.maand || {}).reduce((s, k) => s + (Number(c.maand[k]) || 0), 0);
     return { opgenomen, over: (Number(c.recht) || 0) - opgenomen - (Number(c.vakanties) || 0) };
   }
+  function berekendRecht(c) { // CAO: 4 weken wettelijk + 1 week bovenwettelijk; 38+2 geeft ADV 104 uur; plus ouderdom
+    if (!c || !c.week) return 0;
+    const basis = c.week === 40 ? 38 : c.week;
+    return 5 * basis + (c.week === 40 ? 104 : 0) + (Number(c.ouderdom) || 0);
+  }
+  function kaartVan(jaar) {
+    const kj = (V.contract.find((c) => c.jaar) || {}).jaar || 0;
+    const per = {}, namen = [];
+    const voeg = (naam) => { const sl = voornaam(naam); if (!sl || /^(eddie|martin)$/.test(sl)) return null; if (!per[sl]) { per[sl] = { sl, naam: String(naam).trim(), maand: {}, regels: [] }; namen.push(per[sl]); } return per[sl]; };
+    const bijBm = {};
+    V.medewerkers.forEach((m) => { const p = voeg(m.naam); if (p && m.bmId) bijBm[m.bmId] = p; });
+    V.contract.forEach((c) => { const p = voeg(c.wie); if (p) p.c = c; });
+    namen.forEach((p) => { if (!p.c) p.c = null; });
+    if (jaar <= kj) {
+      namen.forEach((p) => {
+        const c = p.c || {}; const s = saldo(c);
+        Object.assign(p, { kaart: true, week: c.week || 0, vorig: c.vorig || 0, recht: (c.recht || 0) - (c.vorig || 0), opgenomen: s.opgenomen, gepland: c.vakanties || 0, over: s.over, maand: Object.assign({}, c.maand || {}) });
+      });
+      // Wat na het inlezen op de pagina is geboekt (bijv. tekort aan uren) komt er nog bij
+      V.boekingen.forEach((b) => {
+        if (String(b.datum).slice(0, 4) !== String(jaar)) return;
+        const p = per[voornaam(b.wie)]; if (!p || !p.c) return;
+        const m = Number(b.datum.slice(5, 7)); p.maand[m] = (p.maand[m] || 0) + b.uren; p.opgenomen += b.uren; p.over -= b.uren;
+      });
+      return { jaar, kaartJaar: kj, rijen: namen.filter((p) => p.c) };
+    }
+    const vorige = kaartVan(jaar - 1), overVan = {};
+    vorige.rijen.forEach((p) => { overVan[p.sl] = p.over; });
+    namen.forEach((p) => {
+      p.week = (p.c && p.c.week) || 0;
+      const vast = V.recht.find((r) => r.jaar === jaar && voornaam(r.wie) === p.sl);
+      p.rechtVast = !!vast; p.recht = vast ? vast.recht : berekendRecht(p.c);
+      p.vorig = overVan[p.sl] || 0; p.opgenomen = 0; p.gepland = 0; p.regels = [];
+    });
+    const plek = (wie, mwId) => (mwId && bijBm[mwId]) || per[voornaam(wie)];
+    V.verlof.forEach((v) => {
+      if (String(v.datum).slice(0, 4) !== String(jaar) || !TELT(v.soort)) return;
+      const p = plek(v.wie, v.mwId); if (p) p.regels.push({ datum: v.datum, uren: verlofUren(v), soort: v.soort, bron: 'planning' });
+    });
+    V.boekingen.forEach((b) => {
+      if (String(b.datum).slice(0, 4) !== String(jaar)) return;
+      const p = plek(b.wie); if (p) p.regels.push({ datum: b.datum, uren: b.uren, soort: b.soort, bron: 'boeking', id: b.id, opm: b.opm, door: b.door });
+    });
+    namen.forEach((p) => {
+      p.regels.sort((a, b) => a.datum.localeCompare(b.datum));
+      p.regels.forEach((r) => { const m = Number(r.datum.slice(5, 7)); p.maand[m] = (p.maand[m] || 0) + r.uren; if (r.datum > V.vandaag) p.gepland += r.uren; else p.opgenomen += r.uren; });
+      p.over = p.vorig + p.recht - p.opgenomen - p.gepland;
+    });
+    return { jaar, kaartJaar: kj, rijen: namen.filter((p) => p.c || p.regels.length) };
+  }
+  async function laadVerlof() {
+    const r = await api({ actie: 'controleVerlofAlles' });
+    if (!r.ok) { toast(r.fout || 'Laden lukte niet'); return false; }
+    V = r; return true;
+  }
   $('knopVerlof').onclick = async () => {
-    if (!W) { const r = await api({ actie: 'controleWeek', van: maandag(new Date()) }); if (!r.ok) return; W = r; van = r.van; reken(); }
+    if (!V && !(await laadVerlof())) return;
+    if (!vJaar) vJaar = Number(V.vandaag.slice(0, 4));
     tekenVerlof(); scherm('Verlof');
   };
-  $('verlofTerug').onclick = () => { scherm('Week'); tekenWeek(); };
+  $('verlofTerug').onclick = () => { if (W) { scherm('Week'); tekenWeek(); } else laadWeek(maandag(new Date())); };
+  $('schermVerlof').addEventListener('click', async (e) => {
+    const t = e.target;
+    if (t.closest('[data-jaar]')) { vJaar += Number(t.closest('[data-jaar]').dataset.jaar); vGekozen = ''; tekenVerlof(); return; }
+    const rij = t.closest('tr[data-sl]');
+    if (rij && !t.closest('input,button')) { vGekozen = vGekozen === rij.dataset.sl ? '' : rij.dataset.sl; tekenVerlof(); return; }
+    if (t.id === 'vbBoek') {
+      const r = await api({ actie: 'controleVerlofBoek', wie: t.dataset.wie, datum: $('vbDatum').value, uren: Number(String($('vbUren').value).replace(',', '.')), soort: $('vbSoort').value, opm: $('vbOpm').value });
+      if (!r.ok) { toast(r.fout || 'Boeken lukte niet'); return; }
+      toast('Geboekt'); await laadVerlof(); tekenVerlof(); return;
+    }
+    if (t.dataset.weg) {
+      const r = await api({ actie: 'controleVerlofBoek', weg: t.dataset.weg });
+      if (!r.ok) { toast(r.fout || 'Weghalen lukte niet'); return; }
+      toast('Weggehaald'); await laadVerlof(); tekenVerlof(); return;
+    }
+    if (t.id === 'vbRecht') {
+      const r = await api({ actie: 'controleRecht', jaar: vJaar, wie: t.dataset.wie, recht: Number(String($('vbRechtUren').value).replace(',', '.')) });
+      if (!r.ok) { toast(r.fout || 'Bewaren lukte niet'); return; }
+      toast('Recht bewaard'); await laadVerlof(); tekenVerlof();
+    }
+  });
   function tekenVerlof() {
-    const lijst = (W.contract || []).slice().sort((a, b) => a.wie.localeCompare(b.wie));
-    const jaar = (lijst.find((c) => c.jaar) || {}).jaar || '';
-    const bijgewerkt = lijst.reduce((m, c) => (c.bijgewerkt > m ? c.bijgewerkt : m), '');
-    if (!lijst.length) { $('verlofLijst').innerHTML = '<p>Nog geen verlofkaart ingelezen. Ga naar Instellingen en kies het Excel-bestand.</p>'; return; }
-    let h = '<p class="zacht">Verlofkaart ' + esc(jaar) + (bijgewerkt ? ', ingelezen ' + esc(bijgewerkt.slice(8, 10) + '-' + bijgewerkt.slice(5, 7) + ' ' + bijgewerkt.slice(11)) : '') +
-      '. Nog over = recht min opgenomen min al geplande vakanties.</p><table class="verlof"><thead><tr><th>Collega</th><th>Uren/week</th><th>Over van vorig jaar</th><th>Recht ' + esc(jaar) + '</th><th>Opgenomen</th><th>Vakanties gepland</th><th>Nog over</th><th>In dagen</th>' +
-      MAANDEN.map((m) => '<th class="mnd">' + m + '</th>').join('') + '</tr></thead><tbody>';
-    lijst.forEach((c) => {
-      const s = saldo(c), dag = c.week ? c.week / 5 : 8;
-      const klasse = s.over < 0 ? 'fout' : s.over < 2 * dag ? 'let' : '';
-      h += '<tr><td class="nm">' + esc(c.wie) + '</td><td>' + getal(c.week) + '</td><td>' + getal(c.vorig) + '</td><td>' + getal(c.recht) + '</td><td>' + getal(s.opgenomen) + '</td><td>' + (c.vakanties ? getal(c.vakanties) : '') +
-        '</td><td class="over ' + klasse + '"><b>' + getal(s.over) + ' u</b></td><td>' + getal(Math.round(s.over / dag * 10) / 10) + '</td>' +
-        MAANDEN.map((m, i) => '<td class="mnd">' + (c.maand[i + 1] ? getal(c.maand[i + 1]) : '') + '</td>').join('') + '</tr>';
-    });
-    $('verlofLijst').innerHTML = h + '</tbody></table>';
+    const k = kaartVan(vJaar), kaart = vJaar <= k.kaartJaar;
+    const bijgewerkt = V.contract.reduce((m, c) => (c.bijgewerkt > m ? c.bijgewerkt : m), '');
+    let h = '<div class="jaarnav"><button data-jaar="-1">‹</button><b>' + vJaar + '</b><button data-jaar="1">›</button></div>';
+    if (!k.kaartJaar) h += '<p>Lees eerst één keer de verlofkaart in (Instellingen). Die is het beginpunt; daarna maakt de pagina de kaart zelf.</p>';
+    else if (kaart) h += '<p class="zacht">' + (vJaar < k.kaartJaar ? 'Geen gegevens van ' + vJaar + '.' : 'Ingelezen verlofkaart ' + vJaar + (bijgewerkt ? ' (' + esc(bijgewerkt.slice(8, 10) + '-' + bijgewerkt.slice(5, 7)) + ')' : '') + '. Nog over = recht min opgenomen min geplande vakanties.') + '</p>';
+    else h += '<p class="zacht">Deze kaart maakt de pagina zelf: verlof uit de Bouwmakers-planning (zonder ziek) en wat hier met de hand is geboekt. Klik op een naam voor de dagen, om iets bij te boeken of het recht aan te passen.</p>';
+    const rijen = vJaar < k.kaartJaar ? [] : k.rijen.slice().sort((a, b) => a.naam.localeCompare(b.naam));
+    if (rijen.length) {
+      h += '<table class="verlof"><thead><tr><th>Collega</th><th>Uren/week</th><th>Over van ' + (vJaar - 1) + '</th><th>Recht ' + vJaar + '</th><th>Opgenomen</th><th>' + (kaart ? 'Vakanties gepland' : 'Gepland') + '</th><th>Nog over</th><th>In dagen</th>' +
+        MAANDEN.map((m) => '<th class="mnd">' + m + '</th>').join('') + '</tr></thead><tbody>';
+      rijen.forEach((p) => {
+        const dag = p.week ? p.week / 5 : 8, klasse = p.over < 0 ? 'fout' : p.over < 2 * dag ? 'let' : '';
+        h += '<tr data-sl="' + p.sl + '" class="' + (kaart ? '' : 'klik') + (vGekozen === p.sl ? ' open' : '') + '"><td class="nm">' + esc(p.naam) + '</td><td>' + (p.week ? getal(p.week) : '?') + '</td><td>' + getal(p.vorig) + '</td><td>' + getal(p.recht) + (!kaart && !p.rechtVast ? '<span class="klein"> ber.</span>' : '') + '</td><td>' + getal(p.opgenomen) + '</td><td>' + (p.gepland ? getal(p.gepland) : '') +
+          '</td><td class="over ' + klasse + '"><b>' + getal(p.over) + ' u</b></td><td>' + getal(Math.round(p.over / dag * 10) / 10) + '</td>' +
+          MAANDEN.map((m, i) => '<td class="mnd">' + (p.maand[i + 1] ? getal(p.maand[i + 1]) : '') + '</td>').join('') + '</tr>';
+        if (!kaart && vGekozen === p.sl) h += '<tr class="uitklap"><td colspan="20">' + verlofDetail(p) + '</td></tr>';
+      });
+      h += '</tbody></table>';
+    }
+    $('verlofLijst').innerHTML = h;
+  }
+  function verlofDetail(p) {
+    let h = '<div class="vdetail"><div><h3>Verlofdagen ' + vJaar + '</h3>';
+    h += p.regels.length ? '<table class="lijst"><tr><th>Datum</th><th>Uren</th><th>Wat</th><th></th></tr>' + p.regels.map((r) => '<tr><td>' + esc(kortDatum(r.datum)) + (r.datum > V.vandaag ? ' <span class="klein">(gepland)</span>' : '') + '</td><td>' + getal(r.uren) + '</td><td>' + esc(r.soort) +
+      '<div class="klein">' + (r.bron === 'planning' ? 'uit de planning' : 'geboekt door ' + esc(String(r.door).split(' ')[0]) + (r.opm ? ': ' + esc(r.opm) : '')) + '</div></td><td>' + (r.id ? '<button data-weg="' + esc(r.id) + '">Weghalen</button>' : '') + '</td></tr>').join('') + '</table>' : '<p class="zacht">Nog geen verlof.</p>';
+    h += '</div><div><h3>Verlof bijboeken</h3><p class="klein">Voor verlof dat niet in de planning staat. Min-uren mag ook, om iets terug te geven.</p>' +
+      '<label>Datum <input id="vbDatum" type="date" value="' + esc(V.vandaag.slice(0, 4) === String(vJaar) ? V.vandaag : vJaar + '-01-01') + '"></label> <label>Uren <input id="vbUren" type="number" step="0.25" value="8"></label> ' +
+      '<label>Soort <select id="vbSoort"><option>Vakantie</option><option>Vrij</option><option>ADV</option><option>Bijzonder verlof</option><option>Tekort uren</option><option>Correctie</option></select></label>' +
+      '<label class="breed">Opmerking <input id="vbOpm"></label><button id="vbBoek" class="hoofd" data-wie="' + esc(p.naam) + '">Boeken</button>' +
+      '<h3>Recht ' + vJaar + '</h3><p class="klein">Berekend volgens de CAO: ' + getal(berekendRecht(p.c)) + ' uur' + (p.c && p.c.ouderdom ? ' (met ' + getal(p.c.ouderdom) + ' u ouderdom)' : '') + '. Anders? Vul het hier in.</p>' +
+      '<label>Uren <input id="vbRechtUren" type="number" step="0.25" value="' + esc(p.recht) + '"></label> <button id="vbRecht" data-wie="' + esc(p.naam) + '">Bewaar recht</button></div></div>';
+    return h;
   }
 
   /* ---------- instellingen ---------- */
@@ -423,7 +533,7 @@
         const r = await api({ actie: 'controleContract', regels: kaartRegels });
         if (!r.ok) { toast(r.fout || 'Bewaren lukte niet'); return; }
         toast(r.aantal + ' medewerkers bewaard'); $('kaartUitkomst').innerHTML = '<p>Bewaard. Klik op Klaar.</p>';
-        herlaad = true;
+        herlaad = true; V = null;
       };
     } catch (e) { $('kaartUitkomst').innerHTML = '<p class="fout">Kon het bestand niet lezen: ' + esc(e.message) + '</p>'; }
   };
@@ -441,11 +551,12 @@
         [r, r + 1].forEach((rr) => (g[rr] || []).forEach((c, j) => { const m = MND[norm(c)]; if (m && !kol[m] && j > 1) kol[m] = j; }));
         if (Object.keys(kol).length < 10) continue;
         // Overige kolommen: vorig jaar (kop is een jaartal), recht ("totaal" voor de maanden), geplande vakanties
-        let kVorig = -1, jaar = 0, kRecht = -1, kVak = -1;
+        let kVorig = -1, jaar = 0, kRecht = -1, kVak = -1, kOud = -1;
         (g[r] || []).forEach((c, j) => { if (kVorig < 0 && /^20\d\d$/.test(String(c).trim()) && j < kol[1]) { kVorig = j; jaar = Number(c) + 1; } });
         (g[r + 1] || []).forEach((c, j) => {
           const t = norm(c);
           if (kRecht < 0 && t === 'totaal' && j < kol[1]) kRecht = j;
+          if (kOud < 0 && /^ouderdom/.test(t) && j < kol[1]) kOud = j;
           if (kVak < 0 && /^vakantie/.test(t) && j > kol[12]) kVak = j;
         });
         const num = (rij, j) => { if (j < 0) return 0; const v = Number(String(rij[j] == null ? '' : rij[j]).replace(',', '.')); return isFinite(v) ? v : 0; };
@@ -458,7 +569,7 @@
           if (!week || /^\d/.test(naam)) continue;
           const maand = {};
           for (let m = 1; m <= 12; m++) { const v = Number(String((g[rr] || [])[kol[m]] == null ? '' : g[rr][kol[m]]).replace(',', '.')); maand[m] = isFinite(v) ? v : 0; }
-          regels.push({ wie: naam, week: week, maand: maand, recht: num(g[rr], kRecht), vorig: num(g[rr], kVorig), vakanties: num(g[rr], kVak), jaar: jaar });
+          regels.push({ wie: naam, week: week, maand: maand, recht: num(g[rr], kRecht), vorig: num(g[rr], kVorig), vakanties: num(g[rr], kVak), jaar: jaar, ouderdom: num(g[rr], kOud) });
         }
         const score = regels.filter((x) => bekend.has(voornaam(x.wie))).length * 100 + regels.length;
         if (score > besteScore) { besteScore = score; beste = regels; }
