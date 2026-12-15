@@ -38,6 +38,7 @@
   const keuringen = [];
   const formulieren = [];
   const scans = [];
+  const uren = [];
   let demoSync = '';
   let gasNr = 5346;
   const iso = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
@@ -225,6 +226,26 @@
       const q = String(req.q || '').toLowerCase();
       return { ok: true, klanten: [['Buitenhuis', 'info@buitenhuisrecreatietechniek.nl', '', 'Wilmersdorf 14', '7327 AC Apeldoorn'], ['Jansen', 'jansen@example.nl', '06 12345678', 'Dorpsstraat 1', '1234 AB Ergens']].filter((k) => k[0].toLowerCase().indexOf(q) >= 0) };
     }
+    if (req.actie === 'uren' || req.actie === 'urenOpslaan' || req.actie === 'urenWeg') {
+      let melding = '';
+      if (req.actie === 'urenOpslaan') {
+        const x = req.regel;
+        if (x.datum > iso(0)) return { ok: false, fout: 'Uren voor een dag die nog moet komen kan nog niet.' };
+        const w = WO.find((y) => y.id === x.wo);
+        if (x.soort === 'Klus' && !w) return { ok: false, fout: 'Kies de klus (werkorder).' };
+        const r = { id: x.id || 'U-' + Date.now().toString(36), wie: m.naam, datum: x.datum, van: x.van, tot: x.tot, pauze: x.pauze, uren: x.uren, wo: w ? w.id : '', nr: w ? w.nr : '', klant: w ? w.klant : '', soort: x.soort, opm: x.opm, status: 'nieuw', melding: '' };
+        const i = uren.findIndex((y) => y.id === r.id);
+        if (i >= 0) uren[i] = r; else uren.push(r);
+        melding = i >= 0 ? 'Aangepast' : String(r.uren).replace('.', ',') + ' uur opgeslagen';
+      }
+      if (req.actie === 'urenWeg') { const r = uren.find((y) => y.id === req.id); if (r) r.status = 'weg'; melding = 'Weggehaald'; }
+      const van = req.van || (() => { const d = new Date(iso(0) + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
+      const tot = new Date(van + 'T12:00:00'); tot.setDate(tot.getDate() + 6);
+      const binnen = (d) => d >= van && d <= tot.toISOString().slice(0, 10);
+      return { ok: true, van: van, vandaag: iso(0), melding: melding, soorten: ['Klus', 'Werkplaats', 'Reistijd', 'Overig'],
+        regels: uren.filter((r) => r.wie === m.naam && r.status !== 'weg' && binnen(r.datum)),
+        werkbonnen: werkbonnen.filter((b) => b.wie === m.naam && binnen(b.datum)).map((b) => ({ id: b.id, datum: b.datum, uren: b.uren, nr: b.nr, wo: b.wo, klant: b.klant, begin: b.begin })) };
+    }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);
       if (!String(req.werk || '').trim()) return { ok: false, fout: 'Vul in wat je gedaan hebt.' };
@@ -232,7 +253,7 @@
         boekingen.push({ id: String(Date.now()) + Math.random(), tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, wo: w.nr, code: r.code, oms: r.oms, aantal: r.aantal, status: 'nieuw', bus: m.bus, mat: r.id });
         if (m.bus) wijzig(m.bus, r.id, -r.aantal);
       });
-      werkbonnen.push({ id: 'WB-' + werkbonnen.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, wo: w.id, nr: w.nr, klant: w.klant, uren: req.uren, klaar: req.klaar, pdf: '', status: 'nieuw' });
+      werkbonnen.push({ id: 'WB-' + werkbonnen.length, tijd: new Date().toLocaleString('nl-NL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), wie: m.naam, wo: w.id, nr: w.nr, klant: w.klant, uren: req.uren, klaar: req.klaar, pdf: '', status: 'nieuw', datum: req.datum || iso(0), begin: req.begin || '' });
       return Object.assign(data(m), { melding: 'Werkbon ' + w.nr + ' is naar kantoor gestuurd' });
     }
     if (req.actie === 'herstel') {

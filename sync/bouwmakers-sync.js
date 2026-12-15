@@ -13,6 +13,7 @@
  *
  * Gebruik:  await BuitenhuisSync.run({ endpoint, syncSleutel, boeken: false, werkbonnenTerug: false })
  *   werkbonnenTerug: true = werkbon-PDF, notitie, uren en status 'Uitvoering gereed' in Bouwmakers zetten.
+ *   urenTerug: true = uren uit de tab Uren van de app op de urenstaat zetten (false = proef, alleen laten zien).
  *   boeken: false = alleen ophalen en laten zien wat er geboekt zou worden (proef).
  *   boeken: true  = echt voorraadboekingen aanmaken in Bouwmakers.
  */
@@ -188,16 +189,29 @@ window.BuitenhuisSync = (function () {
     return { ok: !/error|fout/i.test(txt.slice(0, 300)), antwoord: txt.slice(0, 200) };
   }
 
-  async function urenOpUrenstaat(wb) {
-    if (!wb.bmId) return { ok: false, reden: 'geen Bouwmakers ID bij ' + wb.monteur };
+  // Staat het merk in de notitie, zonder letter/cijfer erachter ('Werkbon WB-1' is niet 'Werkbon WB-12').
+  function heeftMerk(note, merk) {
+    const n = String(note || '');
+    for (let p = n.indexOf(merk); p >= 0; p = n.indexOf(merk, p + 1)) if (!/[\w-]/.test(n.charAt(p + merk.length))) return true;
+    return false;
+  }
+
+  function urenOpUrenstaat(wb) {
+    return regelOpUrenstaat({ bmId: wb.bmId, wie: wb.monteur, datum: wb.datum, uren: wb.uren, wo: wb.wo, project: wb.project, merk: 'Werkbon ' + wb.id });
+  }
+
+  // Eén regel op de weekurenstaat van een medewerker. 'merk' komt in de notitie van de regel; staat
+  // hij er al, dan wordt er niets toegevoegd (zo komt niets dubbel in Bouwmakers).
+  async function regelOpUrenstaat(wb) {
+    if (!wb.bmId) return { ok: false, reden: 'geen Bouwmakers ID bij ' + wb.wie };
     if (!(Number(wb.uren) > 0)) return { ok: true, reden: 'geen uren' };
     const { jaar, week } = isoWeek(wb.datum);
     const dag = DAGEN[new Date(wb.datum + 'T12:00:00').getDay()];
     const staten = (await grid('timesheets_index')).filter((s) => String(s.employee_id) === String(wb.bmId) && Number(s.year) === jaar && Number(s.week) === week);
     // 'draft' = concept uit de planning, 'booked' = opgeslagen (normaal). Alleen gefiatteerde staten niet aanraken.
-    if (staten.some((s) => s.approval_status)) return { ok: false, reden: 'urenstaat week ' + week + ' van ' + wb.monteur + ' is al gefiatteerd' };
-    const merk = 'Werkbon ' + wb.id;
-    const nieuw = { line_id: 'new_0', is_new_line: 'true', sort_order: '999', project_id: String(wb.project || ''), additionalwork_id: '', work_order_id: String(wb.wo), cost_project_code_id: '', cost_category_id: '8', note: merk };
+    if (staten.some((s) => s.approval_status)) return { ok: false, reden: 'urenstaat week ' + week + ' van ' + wb.wie + ' is al gefiatteerd' };
+    const merk = wb.merk;
+    const nieuw = { line_id: 'new_0', is_new_line: 'true', sort_order: '999', project_id: String(wb.project || ''), additionalwork_id: '', work_order_id: String(wb.wo || ''), cost_project_code_id: '', cost_category_id: '8', note: wb.notitie ? merk + ' ' + wb.notitie : merk };
     DAGEN.forEach((d) => { nieuw[d] = d === dag ? String(wb.uren) : ''; });
     nieuw.total_hours = String(wb.uren);
     let body, oud = [], sheetId = '';
@@ -205,14 +219,14 @@ window.BuitenhuisSync = (function () {
       sheetId = String(staten[0].sheet_id);
       const html = await (await fetch('/timesheets/view/id/' + sheetId)).text();
       oud = rijenUit(html, 'sheet_line_id');
-      if (oud.some((r) => String(r.note || '').indexOf(merk) >= 0)) return { ok: true, reden: 'stond er al' };
+      if (oud.some((r) => heeftMerk(r.note, merk))) return { ok: true, reden: 'stond er al' };
       body = formVelden(new DOMParser().parseFromString(html, 'text/html'));
       body.id = sheetId;
     } else {
       const html = await (await fetch('/timesheets/create')).text();
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const keus = doc.querySelector('[name=employee_id]');
-      if (keus && keus.options && ![...keus.options].some((o) => o.value === String(wb.bmId))) return { ok: false, reden: wb.monteur + ' staat niet in de urenstaat-lijst van Bouwmakers' };
+      if (keus && keus.options && ![...keus.options].some((o) => o.value === String(wb.bmId))) return { ok: false, reden: wb.wie + ' staat niet in de urenstaat-lijst van Bouwmakers' };
       body = formVelden(doc);
       body.id = '';
       body.employee_id = String(wb.bmId);
@@ -228,7 +242,7 @@ window.BuitenhuisSync = (function () {
     if (!na.length) return { ok: false, reden: 'urenstaat niet gevonden na opslaan', antwoord: txt.slice(0, 200) };
     const html2 = await (await fetch('/timesheets/view/id/' + na[0].sheet_id)).text();
     const regels = rijenUit(html2, 'sheet_line_id');
-    const heeftNieuw = regels.some((x) => String(x.note || '').indexOf(merk) >= 0);
+    const heeftNieuw = regels.some((x) => heeftMerk(x.note, merk));
     const oudeNog = oud.every((o) => regels.some((x) => String(x.sheet_line_id) === String(o.sheet_line_id)));
     return { ok: heeftNieuw && oudeNog, reden: heeftNieuw ? (oudeNog ? 'week ' + week : 'LET OP: oude regels kwijt') : 'regel niet opgeslagen', antwoord: txt.slice(0, 200) };
   }
@@ -305,6 +319,34 @@ window.BuitenhuisSync = (function () {
     return resultaten;
   }
 
+  /* ---------- uren uit de tab Uren naar Bouwmakers ---------- */
+  // Regels die de monteur zelf in de app schreef (tabblad Uren). Werkbon-uren gaan via de werkbon hierboven.
+  // urenTerug: false = alleen laten zien (proef), true = echt op de urenstaat zetten.
+  async function urenTerug(cfg) {
+    if (!(navigator.locks && navigator.locks.request)) return urenTerugNu(cfg);
+    return navigator.locks.request('bh-uren', { ifAvailable: true }, async (slot) => {
+      if (!slot) return [{ id: '', ok: true, proef: true, melding: 'Uren overgeslagen: een andere sync is er nu mee bezig' }];
+      return urenTerugNu(cfg);
+    });
+  }
+  async function urenTerugNu(cfg) {
+    const { uren } = await naarApp(cfg, { actie: 'nieuweUren', proef: !cfg.urenTerug });
+    const uit = [];
+    for (const u of uren) {
+      const wat = u.soort === 'Klus' ? u.nr : u.soort;
+      if (!cfg.urenTerug) { uit.push({ id: u.id, ok: false, proef: true, melding: 'PROEF: zou ' + u.wie + ' ' + u.datum + ' ' + u.uren + ' uur ' + wat + ' op de urenstaat zetten' }); continue; }
+      let r;
+      try {
+        const extra = [u.soort !== 'Klus' ? u.soort : '', u.van ? u.van + '-' + u.tot : '', u.opm].filter(Boolean).join(', ');
+        r = await regelOpUrenstaat({ bmId: u.bmId, wie: u.wie, datum: u.datum, uren: u.uren, wo: u.wo, project: u.project, merk: 'App-uren ' + u.id, notitie: extra ? '(' + extra + ')' : '' });
+      } catch (e) { r = { ok: false, reden: String(e).slice(0, 150) }; }
+      uit.push({ id: u.id, ok: !!r.ok, melding: (r.ok ? 'ok' : 'FOUT') + (r.reden ? ' (' + r.reden + ')' : '') });
+    }
+    const echt = uit.filter((r) => !r.proef);
+    if (echt.length) await naarApp(cfg, { actie: 'urenGemarkeerd', resultaten: echt.map((r) => ({ id: r.id, ok: r.ok, melding: r.melding })) });
+    return uit;
+  }
+
   async function run(cfg) {
     const log = [];
     // 1. werkorders
@@ -351,8 +393,13 @@ window.BuitenhuisSync = (function () {
 
     // 4. werkbonnen terug naar Bouwmakers (werkbonnenTerug: false = alleen laten zien)
     (await werkbonnenTerug(cfg)).forEach((r) => log.push(r.proef ? r.melding : 'Werkbon ' + r.id + ': ' + r.melding));
+
+    // 5. uren uit de tab Uren (urenTerug: false = alleen laten zien)
+    try {
+      (await urenTerug(cfg)).forEach((r) => log.push(r.proef ? r.melding : 'Uren ' + r.id + ': ' + r.melding));
+    } catch (e) { log.push('Uren: ' + e.message); } // bijv. Uren.gs nog niet live
     return log;
   }
 
-  return { run, werkorders, planning, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, isoWeek };
+  return { run, werkorders, planning, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
 })();
