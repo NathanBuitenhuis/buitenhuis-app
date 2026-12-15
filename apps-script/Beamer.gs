@@ -18,8 +18,6 @@
  */
 
 var BEAMER_PAGINA = 'https://nathanbuitenhuis.github.io/buitenhuis-app/beamer.html';
-// Afdelingen waarvan iemand zonder planning als "niet ingepland" op de beamer komt.
-var BEAMER_UITVOEREND = ['VT', 'RT', 'IT', 'Werkplaats'];
 
 function beamerActie_(req) {
   if (!req) return null;
@@ -72,18 +70,6 @@ function beamerPlanning_() {
   var teams = [];
   try { teams = controleTeams_(); } catch (e) { /* Controle.gs niet live: dan zonder afdeling */ }
 
-  // Afwezig (verlof/ziek/vrij) – alleen "afwezig", de reden blijft van kantoor
-  var afwezig = [];
-  try {
-    controleLees_(CT.verlof).forEach(function (r) {
-      var d = urenIso_(r.Datum);
-      if (!dagen[d]) return;
-      var titel = String(r.Soort || '');
-      if (!/vakantie|vrij|ziek|verlof|adv|atv|feestdag|snipper|cursus|opleiding/i.test(titel)) return;
-      afwezig.push({ datum: d, wie: String(r.Medewerker || '').trim(), mwId: String(r['Medewerker ID'] || ''), start: urenTijd_(r.Start), eind: urenTijd_(r.Eind) });
-    });
-  } catch (e) { /* tabblad Verlof bestaat nog niet */ }
-
   var p = PropertiesService.getScriptProperties();
   return {
     ok: true, vandaag: vandaag, morgen: morgen,
@@ -91,8 +77,6 @@ function beamerPlanning_() {
     gecheckt: p.getProperty('BEAMER_GECHECKT') || '',
     planning: plan,
     teams: teams.map(function (t) { return { mwId: t.mwId, wie: t.wie, team: t.team }; }),
-    uitvoerend: BEAMER_UITVOEREND,
-    afwezig: afwezig,
   };
 }
 

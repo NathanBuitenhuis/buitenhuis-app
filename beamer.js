@@ -77,7 +77,7 @@
   function teken() {
     if (!data) return;
     const dag = welkeDatum();
-    const sig = dag + '|' + JSON.stringify([data.planning, data.teams, data.afwezig]);
+    const sig = dag + '|' + JSON.stringify([data.planning, data.teams]);
     kopTekst(dag);
     vers();
     if (sig !== getekend) { getekend = sig; bouwBord(dag); }
@@ -115,9 +115,6 @@
       const k = sleutelVan(r);
       (per[k] = per[k] || { wie: r.wie || naamVan[r.mwId] || '?', mwId: r.mwId, klussen: [] }).klussen.push(r);
     });
-    const afwezig = (data.afwezig || []).filter((a) => a.datum === dag);
-    const afwezigSet = {};
-    afwezig.forEach((a) => { afwezigSet[sleutelVan(a)] = true; });
 
     // Groeperen per afdeling
     const groepen = {};
@@ -149,13 +146,6 @@
       bord.classList.remove('weg');
     }, bord.childElementCount ? 600 : 0);
 
-    // Onderin: afwezig + niet ingepland
-    const namen = (lijst) => lijst.map((x) => '<b>' + esc(x) + '</b>').join(', ');
-    const afwNamen = [...new Set(afwezig.map((a) => a.wie || naamVan[a.mwId]).filter(Boolean))].sort();
-    $('afwezig').innerHTML = afwNamen.length ? '<span class="lbl">Afwezig</span>' + namen(afwNamen) : '';
-    const uitv = data.uitvoerend || [];
-    const niet = (data.teams || []).filter((t) => uitv.indexOf(t.team) >= 0 && !per[t.mwId] && !afwezigSet[t.mwId]).map((t) => t.wie).sort();
-    $('nietIngepland').innerHTML = niet.length ? '<span class="lbl">Niet ingepland</span>' + namen(niet) : '';
   }
 
   function kaart(m, i) {
