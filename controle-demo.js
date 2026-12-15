@@ -5,6 +5,7 @@ window.CONTROLE_DEMO = (function () {
     { naam: 'Jan', bmId: '1', rol: 'monteur' }, { naam: 'Piet', bmId: '2', rol: 'monteur' }, { naam: 'Kees', bmId: '3', rol: 'monteur' },
     { naam: 'Henk', bmId: '4', rol: 'monteur' }, { naam: 'Sanne', bmId: '5', rol: 'monteur' }, { naam: 'Tom', bmId: '6', rol: 'monteur' },
   ];
+  const TEAMS = MW.map((m, i) => ({ mwId: m.bmId, wie: m.naam, team: ['VT', 'VT', 'RT', 'RT', 'IT', ''][i] }));
   const THUIS = { Jan: 'Dorpsstraat 1, 7300 AA Apeldoorn', Piet: 'Kerkweg 12, 8160 AB Epe', Kees: 'Molenlaan 3, 6800 AC Arnhem', Henk: 'Beukenlaan 9, 7390 AD Twello', Sanne: 'Lindelaan 4, 7400 AE Deventer', Tom: 'Eikenweg 2, 3880 AF Putten' };
   const KLUS = [
     { nr: 'W-10001', klant: 'Vakantiepark De Zandheuvel', adres: 'Zandweg 10, 8160 ZZ Epe', plek: 'Vakantiepark De Zandheuvel' },
@@ -67,7 +68,7 @@ window.CONTROLE_DEMO = (function () {
     verlof.forEach((v) => { vm[maand + '|' + v.mwId] = (vm[maand + '|' + v.mwId] || 0) + 8; });
     return { ok: true, van, dagen, vandaag, medewerkers: MW, uren, werkbonnen, planning, verlof, verlofMaand: vm, ritten,
       rittenBijgewerkt: vandaag + ' 09:05', akkoord: akkoord.filter((a) => a.week === van), contract,
-      boekingen: boekingen.filter((b) => dagen.indexOf(b.datum) >= 0) };
+      boekingen: boekingen.filter((b) => dagen.indexOf(b.datum) >= 0), teams: TEAMS };
   }
 
   return async function (req) {
@@ -94,7 +95,7 @@ window.CONTROLE_DEMO = (function () {
       const verlof = [];
       MW.forEach((m, i) => { for (let d = 0; d < 5; d++) verlof.push({ datum: j + '-0' + (3 + i % 5) + '-1' + d, mwId: m.bmId, wie: m.naam, soort: d === 4 ? 'Ziek' : 'Vakantie', start: '08:00', eind: '17:00' }); });
       verlof.push({ datum: iso(new Date()).slice(0, 4) + '-12-28', mwId: '1', wie: 'Jan', soort: 'Vakantie', start: '08:00', eind: '17:00' });
-      return { ok: true, vandaag: iso(new Date()), medewerkers: MW, verlof, boekingen, recht, contract, aanvragen };
+      return { ok: true, vandaag: iso(new Date()), medewerkers: MW, verlof, boekingen, recht, contract, aanvragen, teams: TEAMS };
     }
     return { ok: false, fout: 'Onbekend' };
   };

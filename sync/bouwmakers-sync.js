@@ -103,6 +103,19 @@ window.BuitenhuisSync = (function () {
     return { van: iso(van), tot: iso(tot), rijen: rijen };
   }
 
+  // Afdeling per medewerker (default_employee_group), voor het filter op de urencontrole.
+  const AFDELING = { 1: 'Ongepland onderhoud', 2: 'VT', 3: 'IT', 4: 'RT', 5: 'Kantoor', 6: 'Werkplaats', 7: 'Inhuur', 8: 'ZZP' };
+  async function teams() {
+    const mw = await grid('employees_index');
+    return {
+      rijen: mw.map((m) => ({
+        mwId: String(m.employee_id || ''),
+        wie: String(m.employee_firstname || '').trim(),
+        team: AFDELING[Number(m.default_employee_group)] || '',
+      })).filter((r) => r.mwId),
+    };
+  }
+
   // Assortiment: alles wat het afgelopen anderhalf jaar op werkorders is geboekt + artikelen "Toon in app"
   // + eigen IT/RT/VT-codes. Zo blijft de lijst klein genoeg voor de AI.
   async function artikelen(geboekteIds) {
@@ -388,6 +401,11 @@ window.BuitenhuisSync = (function () {
       await naarApp(cfg, Object.assign({ actie: 'controleVerlof' }, v));
       log.push(v.rijen.length + ' verlofregels naar de app');
     } catch (e) { log.push('Verlof: ' + e.message); }
+    try {
+      const t = await teams();
+      await naarApp(cfg, Object.assign({ actie: 'controleTeams' }, t));
+      log.push(t.rijen.length + ' medewerkers met afdeling naar de app');
+    } catch (e) { log.push('Afdelingen: ' + e.message); }
 
     // 2. artikelen (geboekte ids komen uit cfg.geboekteIds, verzameld uit de voorraadboekingen)
     if (cfg.artikelen !== false) {
@@ -427,5 +445,5 @@ window.BuitenhuisSync = (function () {
     return log;
   }
 
-  return { run, werkorders, planning, verlof, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
+  return { run, werkorders, planning, verlof, teams, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
 })();

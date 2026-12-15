@@ -24,6 +24,25 @@
   const STD = { marge: 30, pauze: 60, pauzeVanaf: 5.5, woonwerk: false };
   let IN = Object.assign({}, STD);
   try { IN = Object.assign(IN, JSON.parse(localStorage.getItem('bh_controle_instel') || '{}')); } catch (e) { /* niets */ }
+  // Afdeling (VT/RT/IT...) uit Bouwmakers; filter onthouden op deze pc.
+  let AFD = '';
+  try { AFD = localStorage.getItem('bh_controle_afd') || ''; } catch (e) { /* niets */ }
+  function afdelingVan(teams, sl, bmId) {
+    const lijst = teams || [];
+    const t = (bmId && lijst.find((x) => String(x.mwId) === String(bmId))) || lijst.find((x) => voornaam(x.wie) === sl || norm(x.wie) === sl);
+    return t ? t.team : '';
+  }
+  const AFD_VOLGORDE = ['VT', 'RT', 'IT', 'Werkplaats', 'Kantoor'];
+  function tekenAfdKeus(teams) {
+    const el = $('afdeling'); if (!el) return;
+    const er = {}; (teams || []).forEach((t) => { if (t.team) er[t.team] = true; });
+    const namen = AFD_VOLGORDE.filter((a) => er[a]).concat(Object.keys(er).filter((a) => AFD_VOLGORDE.indexOf(a) < 0 && a !== 'ZZP').sort());
+    el.hidden = !namen.length;
+    el.innerHTML = '<option value="">Alle afdelingen</option>' + namen.map((a) => '<option' + (a === AFD ? ' selected' : '') + '>' + esc(a) + '</option>').join('') +
+      '<option value="-"' + (AFD === '-' ? ' selected' : '') + '>Zonder afdeling</option>';
+    if (!namen.length || (AFD && AFD !== '-' && !er[AFD])) el.value = '';
+  }
+  const afdTelt = (afd) => { const k = $('afdeling').value; return !k || (k === '-' ? !afd : afd === k); };
   const bewaarIn = () => { try { localStorage.setItem('bh_controle_instel', JSON.stringify(IN)); } catch (e) { /* niets */ } };
 
   /* ---------- server ---------- */
@@ -74,6 +93,11 @@
   $('weekVerder').onclick = () => laadWeek(plus(van, 7));
   $('weekNu').onclick = () => laadWeek(maandag(new Date()));
   $('alleenAfwijk').onchange = () => tekenWeek();
+  $('afdeling').onchange = () => {
+    AFD = $('afdeling').value;
+    try { localStorage.setItem('bh_controle_afd', AFD); } catch (e) { /* niets */ }
+    if (!$('schermVerlof').hidden && V) tekenVerlof(); else if (W) tekenWeek();
+  };
 
   async function laadWeek(v) {
     van = v;
@@ -115,6 +139,7 @@
 
     personen.forEach((p) => {
       p.contract = contractVan[p.sl] || null;
+      p.afd = afdelingVan(W.teams, p.sl, p.bmId);
       W.dagen.forEach((d) => { p.dagen[d] = { datum: d, uren: [], werkbonnen: [], plan: [], verlof: [], blok: [], ritten: [] }; });
     });
     const zet = (p, d, soort, x) => { if (p && p.dagen[d]) p.dagen[d][soort].push(x); };
@@ -243,12 +268,14 @@
     const weekend = W.dagen.slice(5).filter((d) => W.personen.some((p) => p.dagen[d].geschreven || p.dagen[d].ritten.length));
     const toonDagen = W.dagen.slice(0, 5).concat(weekend);
     const alleen = $('alleenAfwijk').checked;
+    tekenAfdKeus(W.teams);
     let h = '<thead><tr><th>Medewerker</th>' + toonDagen.map((d) => '<th class="dag' + (d === W.vandaag ? ' vandaag' : '') + '">' + DAGEN[W.dagen.indexOf(d)] + ' ' + kortDatum(d) + '</th>').join('') + '<th>Week</th><th>Akkoord</th></tr></thead><tbody>';
     W.personen.forEach((p) => {
       const akk = W.akkoordVan[p.sl];
+      if (!afdTelt(p.afd)) return;
             if (alleen && (!p.ergste || (akk && akk.status === 'akkoord'))) return;
       h += '<tr class="' + (akk && akk.status === 'akkoord' ? 'akkoord' : '') + '"><td class="naam" data-p="' + p.sl + '">' + esc(p.naam) +
-        '<div class="klein">' + (p.contract && p.contract.week ? getal(p.contract.week) + ' u/week' : 'contract onbekend') + (p.heeftBus ? ' · bus' : '') + '</div></td>';
+        '<div class="klein">' + (p.contract && p.contract.week ? getal(p.contract.week) + ' u/week' : 'contract onbekend') + (p.heeftBus ? ' · bus' : '') + (p.afd ? ' · ' + esc(p.afd) : '') + '</div></td>';
       toonDagen.forEach((d) => {
         const D = p.dagen[d], we = W.dagen.indexOf(d) >= 5;
         let inhoud = '';
@@ -396,7 +423,7 @@
     const per = {}, namen = [];
     const voeg = (naam) => { const sl = voornaam(naam); if (!sl || /^(eddie|martin)$/.test(sl)) return null; if (!per[sl]) { per[sl] = { sl, naam: String(naam).trim(), maand: {}, regels: [] }; namen.push(per[sl]); } return per[sl]; };
     const bijBm = {};
-    V.medewerkers.forEach((m) => { const p = voeg(m.naam); if (p && m.bmId) bijBm[m.bmId] = p; });
+    V.medewerkers.forEach((m) => { const p = voeg(m.naam); if (p && m.bmId) { bijBm[m.bmId] = p; p.bmId = m.bmId; } });
     V.contract.forEach((c) => { const p = voeg(c.wie); if (p) p.c = c; });
     namen.forEach((p) => { if (!p.c) p.c = null; });
     if (jaar <= kj) {
@@ -515,7 +542,8 @@
     if (!k.kaartJaar) h += '<p>Lees eerst één keer de verlofkaart in (Instellingen). Die is het beginpunt; daarna maakt de pagina de kaart zelf.</p>';
     else if (kaart) h += '<p class="zacht">' + (vJaar < k.kaartJaar ? 'Geen gegevens van ' + vJaar + '.' : 'Ingelezen verlofkaart ' + vJaar + (bijgewerkt ? ' (' + esc(bijgewerkt.slice(8, 10) + '-' + bijgewerkt.slice(5, 7)) + ')' : '') + '. Nog over = recht min opgenomen min geplande vakanties.') + '</p>';
     else h += '<p class="zacht">Deze kaart maakt de pagina zelf: verlof uit de Bouwmakers-planning (zonder ziek) en wat hier met de hand is geboekt. Klik op een naam voor de dagen, om iets bij te boeken of het recht aan te passen.</p>';
-    const rijen = vJaar < k.kaartJaar ? [] : k.rijen.slice().sort((a, b) => a.naam.localeCompare(b.naam));
+    tekenAfdKeus(V.teams);
+    const rijen = vJaar < k.kaartJaar ? [] : k.rijen.filter((p) => afdTelt(afdelingVan(V.teams, p.sl, p.bmId))).sort((a, b) => a.naam.localeCompare(b.naam));
     if (rijen.length) {
       h += '<table class="verlof"><thead><tr><th>Collega</th><th>Uren/week</th><th>Over van ' + (vJaar - 1) + '</th><th>Recht ' + vJaar + '</th><th>Opgenomen</th><th>' + (kaart ? 'Vakanties gepland' : 'Gepland') + '</th><th>Nog over</th><th>In dagen</th>' +
         MAANDEN.map((m) => '<th class="mnd">' + m + '</th>').join('') + '</tr></thead><tbody>';

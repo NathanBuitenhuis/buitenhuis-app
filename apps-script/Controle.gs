@@ -28,17 +28,19 @@ var CT = {
   akkoord: { naam: 'Urencontrole', kop: ['Week', 'Medewerker', 'Status', 'Opmerking', 'Door', 'Tijd'] },
   contract: { naam: 'Contracturen', kop: ['Medewerker', 'Uren per week', 'jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec', 'Bijgewerkt', 'Recht', 'Vorig jaar', 'Vakanties gepland', 'Jaar', 'Ouderdom'] },
   boek: { naam: 'Verlofboekingen', kop: ['ID', 'Datum', 'Medewerker', 'Uren', 'Soort', 'Opmerking', 'Door', 'Tijd'] },
+  teams: { naam: 'Afdelingen', kop: ['Medewerker ID', 'Medewerker', 'Afdeling', 'Bijgewerkt'] },
   recht: { naam: 'Verlofrecht', kop: ['Jaar', 'Medewerker', 'Recht', 'Opmerking', 'Door', 'Tijd'] },
 };
 
 /* ---------- sync (iMac) ---------- */
 function controleSyncActie_(req) {
-  if (!req || !req.sync || ['controleVerlof', 'controleRitten'].indexOf(req.actie) < 0) return null;
+  if (!req || !req.sync || ['controleVerlof', 'controleRitten', 'controleTeams'].indexOf(req.actie) < 0) return null;
   var goed = PropertiesService.getScriptProperties().getProperty('SYNC_SLEUTEL');
   if (!goed || req.sync !== goed) { Utilities.sleep(1000); return { ok: false, fout: 'Geen toegang.' }; }
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
+    if (req.actie === 'controleTeams') return controleTeamsBewaar_(req.rijen || []);
     var van = String(req.van || ''), tot = String(req.tot || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(van) || !/^\d{4}-\d{2}-\d{2}$/.test(tot)) return { ok: false, fout: 'van/tot ontbreekt' };
     var nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm');
@@ -206,7 +208,7 @@ function controleWeek_(van) {
   var boekingen = controleBoekingen_().filter(function (b) { return inWeek(b.datum); });
 
   return { ok: true, van: van, dagen: dagen, vandaag: urenVandaag_(), medewerkers: medewerkers, boekingen: boekingen, uren: uren, werkbonnen: werkbonnen, planning: planning,
-    verlof: verlof, verlofMaand: verlofMaand, ritten: ritten, rittenBijgewerkt: rittenTot, akkoord: akkoord, contract: contract };
+    verlof: verlof, verlofMaand: verlofMaand, ritten: ritten, rittenBijgewerkt: rittenTot, akkoord: akkoord, contract: contract, teams: controleTeams_() };
 }
 
 function controleVerlofUren_(start, eind) {
@@ -272,6 +274,20 @@ function controleBoekingen_() {
     return { id: String(r.ID), datum: String(r.Datum), wie: String(r.Medewerker), uren: Number(String(r.Uren).replace(',', '.')) || 0, soort: String(r.Soort), opm: String(r.Opmerking), door: String(r.Door), tijd: String(r.Tijd) };
   });
 }
+// Afdelingen (VT/RT/IT...) uit Bouwmakers: hele tabblad vervangen.
+function controleTeamsBewaar_(rijen) {
+  var nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm');
+  var w = rijen.map(function (r) { return [controleVeilig_(r.mwId), controleVeilig_(r.wie), controleVeilig_(r.team), nu]; });
+  if (!w.length) return { ok: true, aantal: 0 };
+  var sh = controleTab_(CT.teams), n = sh.getLastRow();
+  if (n > 1) sh.getRange(2, 1, n - 1, CT.teams.kop.length).clearContent();
+  sh.getRange(2, 1, w.length, CT.teams.kop.length).setValues(w);
+  return { ok: true, aantal: w.length };
+}
+function controleTeams_() {
+  return controleLees_(CT.teams).filter(function (r) { return r['Medewerker ID']; }).map(function (r) { return { mwId: String(r['Medewerker ID']), wie: String(r.Medewerker), team: String(r.Afdeling) }; });
+}
+
 // Alles wat de pagina nodig heeft om de verlofkaart van elk jaar zelf uit te rekenen.
 function controleVerlofAlles_() {
   var mwT = beheerTabel_(beheerMwBlad_()), ni = beheerKolom_(mwT.kop, BEHEER_NAAM_KOLOM), ii = beheerKolom_(mwT.kop, ['bouwmakers id']);
@@ -282,6 +298,7 @@ function controleVerlofAlles_() {
     boekingen: controleBoekingen_(),
     recht: controleLees_(CT.recht).map(function (r) { return { jaar: Number(r.Jaar) || 0, wie: String(r.Medewerker), recht: Number(String(r.Recht).replace(',', '.')) || 0, opm: String(r.Opmerking), door: String(r.Door) }; }),
     contract: controleContractLees_(),
+    teams: controleTeams_(),
     aanvragen: typeof verlofAanvragenMetPlanning_ === 'function' ? verlofAanvragenMetPlanning_() : [], // Verlof.gs
   };
 }

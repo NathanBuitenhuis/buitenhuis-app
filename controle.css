@@ -132,3 +132,4 @@ table.verlof tr.uitklap td { text-align: left; background: #fafbfc; white-space:
 .aanvragen tr.gepland td { color: var(--zacht); }
 .aanvragen.ziek { background: #fdf1ef; border-color: #f0cfc9; }
 .aanvragen.ziek .teller { background: var(--rood, #c0392b); }
+select.licht { background: #2b3035; border: 1px solid #4a5056; color: #e6e8ea; border-radius: 6px; padding: 5px 8px; font: inherit; }
