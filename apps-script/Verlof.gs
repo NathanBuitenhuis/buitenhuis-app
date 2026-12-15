@@ -167,7 +167,17 @@ function verlofControleActie_(req) {
   if (!req || ['verlofControleLijst', 'verlofControleBesluit', 'verlofControleZiek', 'verlofControleBeter'].indexOf(req.actie) < 0) return null;
   var wie = controleWie_(req.controleSleutel);
   if (!wie) return { ok: false, controleOpnieuw: true, fout: 'Log opnieuw in.' };
-  if (typeof controleAfdelingVan_ === 'function' && controleAfdelingVan_(wie)) return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
+  // Afdelingshoofd: alleen ziek/beter melden (en "gezien") voor de eigen afdeling; verlofaanvragen zijn voor kantoor.
+  var afd = typeof controleAfdelingVan_ === 'function' ? controleAfdelingVan_(wie) : '';
+  if (afd) {
+    var magNaam = function (n) { return controleInAfdeling_(n, afd, wie); };
+    if (req.actie === 'verlofControleZiek' && !magNaam(req.wie)) return { ok: false, fout: 'Je kunt alleen collega\'s van je eigen afdeling ziek melden.' };
+    if (req.actie === 'verlofControleBeter' || req.actie === 'verlofControleBesluit') {
+      var gg = verlofRij_(String(req.id || ''));
+      if (!gg || !magNaam(gg.a.wie) || ['ziek', 'beter'].indexOf(gg.a.status) < 0) return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
+      if (req.actie === 'verlofControleBesluit' && req.besluit !== 'gezien') return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
+    }
+  }
   try {
     if (req.actie === 'verlofControleZiek' || req.actie === 'verlofControleBeter') {
       var lk = LockService.getScriptLock();
@@ -191,7 +201,9 @@ function verlofControleActie_(req) {
         } else verlofZet_(g.rij, besluit, wie, String(req.reden || '').slice(0, 200));
       } finally { lock.releaseLock(); }
     }
-    return { ok: true, aanvragen: verlofAanvragenMetPlanning_() };
+    var alle = verlofAanvragenMetPlanning_();
+    if (afd) alle = alle.filter(function (x) { return (x.status === 'ziek' || x.status === 'beter') && magNaam(x.wie); });
+    return { ok: true, aanvragen: alle, afdeling: afd };
   } catch (e) {
     console.error('Verlof-controle fout: ' + (e && e.stack || e));
     return { ok: false, fout: 'Fout op de server: ' + (e && e.message || e) };

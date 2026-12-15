@@ -137,3 +137,4 @@ select.licht { background: #2b3035; border: 1px solid #4a5056; color: #e6e8ea; b
 /* Afdelingshoofd: alleen week + akkoord voor de eigen afdeling */
 body.afd #knopVerlof, body.afd #afdeling, body.afd button[data-tekort], body.afd .alleenKantoor { display: none !important; }
 #titelAfd { color: #f39a2b; }
+#knopZiek { display: none; } body.afd #knopZiek { display: inline-block; }

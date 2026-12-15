@@ -82,10 +82,10 @@
   $('lKnop').onclick = async () => {
     const r = await api({ actie: 'controleLogin', naam: $('lNaam').value.trim(), pin: $('lPin').value.trim() });
     if (!r.ok) { $('lFout').hidden = false; $('lFout').textContent = r.fout || 'Inloggen lukte niet'; return; }
-    $('lPin').value = ''; zetSleutel(r.controleSleutel); laadWeek(maandag(new Date()));
+    $('lPin').value = ''; zetSleutel(r.controleSleutel); V = null; W = null; laadWeek(maandag(new Date()));
   };
   $('lPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lKnop').click(); });
-  $('knopUit').onclick = () => { zetSleutel(''); toonLogin(); };
+  $('knopUit').onclick = () => { zetSleutel(''); V = null; W = null; document.body.classList.remove('afd'); $('titelAfd').textContent = ''; toonLogin(); };
 
   /* ---------- week ---------- */
   let W = null, van = '', gekozen = null;
@@ -525,6 +525,7 @@
       : '<p class="zacht">Niemand ziek gemeld.</p>';
     h += '<div class="ziekform"><b>Ziek melden</b> <select id="zkWie"><option value="">Collega…</option>' + namen.map((n) => '<option>' + esc(n) + '</option>').join('') + '</select>' +
       ' eerste ziektedag <input type="date" id="zkVan" value="' + esc(V.vandaag) + '"> <input id="zkOpm" placeholder="Opmerking (mag leeg)"> <button class="hoofd" id="zkKnop">Ziek melden</button></div></div>';
+    if (V.afdeling) return h; // afdelingshoofd: alleen ziek/beter melden
     h += '<div class="aanvragen"><h3>Verlofaanvragen uit de app' + (open.length ? ' <span class="teller">' + open.length + '</span>' : '') + '</h3>';
     if (!open.length && !nogPlannen.length) return h + '<p class="zacht">Geen open aanvragen.</p></div>';
     h += '<table class="lijst">' + open.map((a) => '<tr><td><b>' + esc(a.wie) + '</b></td><td>' + periode(a) + '</td><td>' + getal(a.uren) + ' u</td><td>' + esc(a.soort) + (a.opm ? '<div class="klein">' + esc(a.opm) + '</div>' : '') + '</td>' +
@@ -533,10 +534,20 @@
     return h;
   }
   async function laadVerlof() {
+    if (W && W.afdeling) { // afdelingshoofd: alleen de ziekmeldingen van de eigen afdeling
+      const z = await api({ actie: 'verlofControleLijst' });
+      if (!z.ok) { toast(z.fout || 'Laden lukte niet'); return false; }
+      V = { afdeling: W.afdeling, vandaag: W.vandaag, aanvragen: z.aanvragen || [], medewerkers: W.personen.map((p) => ({ naam: p.naam })), contract: [], teams: [] };
+      return true;
+    }
     const r = await api({ actie: 'controleVerlofAlles' });
     if (!r.ok) { toast(r.fout || 'Laden lukte niet'); return false; }
     V = r; return true;
   }
+  $('knopZiek').onclick = async () => {
+    if (!(await laadVerlof())) return;
+    tekenVerlof(); scherm('Verlof');
+  };
   $('knopVerlof').onclick = async () => {
     if (!V && !(await laadVerlof())) return;
     if (!vJaar) vJaar = Number(V.vandaag.slice(0, 4));
@@ -584,6 +595,8 @@
     }
   });
   function tekenVerlof() {
+    $('verlofKopTitel').textContent = V.afdeling ? 'Ziek melden · ' + V.afdeling : 'Verlof per collega';
+    if (V.afdeling) { $('verlofLijst').innerHTML = aanvraagHtml(); return; }
     const k = kaartVan(vJaar), kaart = vJaar <= k.kaartJaar;
     const bijgewerkt = V.contract.reduce((m, c) => (c.bijgewerkt > m ? c.bijgewerkt : m), '');
     let h = aanvraagHtml() + '<div class="jaarnav"><button data-jaar="-1">‹</button><b>' + vJaar + '</b><button data-jaar="1">›</button></div>';
