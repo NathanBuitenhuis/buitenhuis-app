@@ -47,15 +47,35 @@
 
   /* ---------- schermen ---------- */
   const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan', 'Tekening'];
+  /* Onderste balk = groepen. Werk en Kantoor hebben bovenaan een keuze tussen schermen. */
+  const GROEPEN = { Planning: ['Planning'], Werk: ['Lijst', 'Geboekt', 'Opname', 'Keuring'], Bus: ['Bus'], Kantoor: ['Scan', 'Tekening', 'Voorraad'] };
+  const GROEP_VAN = {};
+  Object.keys(GROEPEN).forEach((g) => GROEPEN[g].forEach((t) => { GROEP_VAN[t] = g; }));
+  const laatsteInGroep = {};
+  function openGroep(g) {
+    const zichtbaar = (t) => { const b = document.querySelector('.subtabs button[data-tab="' + t + '"]'); return !b || !b.hidden; };
+    const keus = laatsteInGroep[g] && zichtbaar(laatsteInGroep[g]) ? laatsteInGroep[g] : GROEPEN[g].find(zichtbaar);
+    if (keus) toon(keus);
+  }
   function toon(naam, terug) {
     SCHERMEN.forEach((s) => { $('scherm' + s).hidden = s !== naam; });
     $('tabs').hidden = naam === 'Login';
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
     $('knopTerug').hidden = naam !== 'Wo';
-    $('kopWat').textContent = { Planning: 'Planning', Lijst: 'Werkorders', Wo: 'Werkbon', Bus: 'Mijn bus', Geboekt: 'Werkbonnen', Opname: 'Opname', Keuring: 'Keuring', Voorraad: 'Voorraad', Beheer: 'Beheer', Scan: 'Opnames scannen', Tekening: 'Bouwtekening', Login: 'Werkbonnen' }[naam];
-    document.querySelectorAll('.tabs button[data-tab], .meermenu button').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
-    $('tabMeer').classList.toggle('actief', ['Keuring', 'Bus', 'Voorraad', 'Beheer', 'Scan', 'Tekening'].indexOf(naam) >= 0);
-    $('meerMenu').hidden = true;
+    $('kopWat').textContent = { Planning: 'Planning', Wo: 'Werkbon', Bus: 'Mijn bus', Beheer: 'Beheer', Login: 'Werkbonnen' }[naam] || GROEP_VAN[naam] || '';
+    const groep = GROEP_VAN[naam];
+    if (groep) {
+      laatsteInGroep[groep] = naam;
+      document.querySelectorAll('.tabs button[data-groep]').forEach((b) => b.classList.toggle('actief', b.dataset.groep === groep));
+    }
+    document.querySelectorAll('.subtabs button[data-tab]').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
+    $('tabBeheer').classList.toggle('actief', naam === 'Beheer');
+    if (naam === 'Beheer') document.querySelectorAll('.tabs button[data-groep]').forEach((b) => b.classList.remove('actief'));
+    // Keuzeknoppen bovenaan alleen tonen als de groep meer dan één zichtbaar scherm heeft.
+    const rij = groep && document.querySelector('.subtabs [data-groep="' + groep + '"]');
+    const zichtbaar = rij ? rij.querySelectorAll('button[data-tab]:not([hidden])').length : 0;
+    document.querySelectorAll('.subtabs [data-groep]').forEach((d) => { d.hidden = d !== rij; });
+    $('subTabs').hidden = zichtbaar < 2;
     if (!terug) geschiedenis.push(naam);
     if (naam === 'Keuring') { kiesKrSoort(krSoort, true); laadFmLijst(); }
     if (naam === 'Beheer' && window.BEHEER) window.BEHEER.open();
@@ -87,6 +107,7 @@
     $('busNaam').hidden = !r.bus;
     $('tabVoorraad').hidden = !r.kantoor;
     $('tabScan').hidden = !r.kantoor; $('tabTekening').hidden = !r.kantoor; $('knopScanOpen').hidden = !r.kantoor;
+    $('tabKantoor').hidden = !r.kantoor;
     if (window.BEHEER) window.BEHEER.check(r.naam);
     tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); tekenKeuringen(); tekenKrMail(); if (r.kantoor) tekenVoorraad();
   }
@@ -131,37 +152,72 @@
     if (p.start === '08:00' && (p.eind === '17:00' || !p.eind)) return 'Hele dag';
     return p.start + (p.eind ? ' – ' + p.eind : '');
   }
+  /* Planning: bovenaan een strook met dagen, daaronder per medewerker één blok met zijn klussen. */
+  let planDag = '';
+  const KORT = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
+  const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  function isIk(wie) {
+    const a = String(wie || '').trim().toLowerCase(), n = String((data && data.naam) || '').trim().toLowerCase();
+    return !!a && (a === n || n.indexOf(a + ' ') === 0 || a.split(' ')[0] === n.split(' ')[0]);
+  }
+  function planDagen(lijst) {
+    const datums = lijst.map((p) => p.datum).concat([data.vandaag]).filter(Boolean).sort();
+    const heeft = {};
+    lijst.forEach((p) => { heeft[p.datum] = true; });
+    const uit = [];
+    for (let d = new Date(datums[0] + 'T12:00:00'), eind = new Date(datums[datums.length - 1] + 'T12:00:00'); d <= eind && uit.length < 40; d.setDate(d.getDate() + 1)) {
+      const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const weekend = d.getDay() === 0 || d.getDay() === 6;
+      if (!weekend || heeft[iso] || iso === data.vandaag) uit.push(iso);
+    }
+    return uit;
+  }
   function tekenPlanning() {
     const lijst = data.planning || [];
     const gedaan = {};
     (data.werkbonnen || []).forEach((b) => { gedaan[b.wo] = true; });
-    const dagen = [], perDag = {};
+    const dagen = planDagen(lijst);
+    if (dagen.indexOf(planDag) < 0) planDag = data.vandaag;
+    const ikWerk = {}, aantal = {};
+    lijst.forEach((p) => { aantal[p.datum] = (aantal[p.datum] || 0) + 1; if (isIk(p.wie) || !data.kantoor) ikWerk[p.datum] = true; });
+    $('dagStrip').innerHTML = dagen.map((d) => {
+      const x = new Date(d + 'T12:00:00');
+      return '<button role="tab" data-dag="' + d + '" class="' + (d === planDag ? 'actief' : '') + (aantal[d] ? ' heeft' : '') + (ikWerk[d] ? ' ikwerk' : '') + '">' +
+        '<span class="wd">' + (d === data.vandaag ? 'vandaag' : KORT[x.getDay()]) + '</span><span class="nr">' + x.getDate() + '</span></button>';
+    }).join('');
+    const knop = $('dagStrip').querySelector('.actief');
+    if (knop && knop.scrollIntoView) knop.scrollIntoView({ block: 'nearest', inline: 'center' });
+
+    // Klussen van de gekozen dag, per medewerker.
+    const personen = [], perPersoon = {};
     lijst.forEach((p, i) => {
-      if (!perDag[p.datum]) { perDag[p.datum] = { volgorde: [], groepen: {} }; dagen.push(p.datum); }
-      const d = perDag[p.datum], naam = kortNaam(p.klant) || 'Geen klant';
-      if (!d.groepen[naam]) { d.groepen[naam] = { lang: [], items: [] }; d.volgorde.push(naam); }
-      const g = d.groepen[naam];
-      const lang = [p.klant !== naam ? p.klant : '', p.adres].filter(Boolean).join(' · ');
-      if (lang && g.lang.indexOf(lang) < 0) g.lang.push(lang);
-      g.items.push({ p: p, i: i });
+      if (p.datum !== planDag) return;
+      const wie = (p.wie || '').trim() || 'Nog niet ingedeeld';
+      if (!perPersoon[wie]) { perPersoon[wie] = { naam: wie, ik: isIk(p.wie) || !data.kantoor, items: [] }; personen.push(perPersoon[wie]); }
+      perPersoon[wie].items.push({ p: p, i: i });
     });
-    const regel = (p, i, metNaam) => '<button class="kaart plan' + (gedaan[p.wo] ? ' gedaan' : '') + '" data-plan="' + i + '">' +
-      '<div class="wonr">' + esc(planTijd(p)) + (p.nr ? ' · ' + esc(p.nr) : '') + (data.kantoor && p.wie ? ' · ' + esc(p.wie) : '') + (gedaan[p.wo] ? ' <span class="vink">✔ werkbon</span>' : '') + '</div>' +
-      (metNaam ? '<div class="t">' + esc(kortNaam(p.klant) || 'Geen klant') + '</div>' + (p.adres ? '<div class="klein">' + esc(p.adres) + '</div>' : '') : '') +
-      (p.oms ? '<div class="' + (metNaam ? 'klein oms' : 't') + '">' + esc(p.oms) + '</div>' : '') + '</button>';
-    let html = '';
-    dagen.forEach((dag) => {
-      const d = perDag[dag];
-      html += '<h2>' + esc(dagNaam(dag)) + ' <span class="telling">· ' + lijst.filter((p) => p.datum === dag).length + ' klussen</span></h2>';
-      d.volgorde.forEach((naam) => {
-        const g = d.groepen[naam];
-        if (g.items.length === 1) { html += '<div class="kaarten" style="margin-bottom:8px">' + regel(g.items[0].p, g.items[0].i, true) + '</div>'; return; }
-        html += '<div class="parkgroep"><div class="parkkop"><div class="t">' + esc(naam) + ' <span class="telling">· ' + g.items.length + ' klussen</span></div>' +
-          (g.lang.length ? '<div class="klein">' + esc(g.lang[0]) + '</div>' : '') + '</div>' +
-          g.items.map((x) => regel(x.p, x.i, false)).join('') + '</div>';
-      });
+    const vroegste = (x) => x.items.reduce((m, y) => (y.p.start && y.p.start < m ? y.p.start : m), '99:99');
+    personen.forEach((x) => x.items.sort((a, b) => String(a.p.start).localeCompare(String(b.p.start))));
+    personen.sort((a, b) => (b.ik - a.ik) || vroegste(a).localeCompare(vroegste(b)) || a.naam.localeCompare(b.naam));
+
+    const x = new Date(planDag + 'T12:00:00');
+    const dagTekst = dagNaam(planDag);
+    const vol = (/^(Vandaag|Morgen)$/.test(dagTekst) ? dagTekst + ', ' + DAGEN[x.getDay()] : DAGEN[x.getDay()].replace(/^./, (c) => c.toUpperCase())) + ' ' + x.getDate() + ' ' + MAANDEN[x.getMonth()];
+    const totaal = personen.reduce((n, y) => n + y.items.length, 0);
+    let html = '<h2>' + esc(vol) + (totaal ? ' <span class="telling">· ' + totaal + (totaal === 1 ? ' klus' : ' klussen') + (data.kantoor && personen.length > 1 ? ', ' + personen.length + ' mensen' : '') + '</span>' : '') + '</h2>';
+    const regel = (p, i) => '<button class="kaart plan' + (gedaan[p.wo] ? ' gedaan' : '') + '" data-plan="' + i + '">' +
+      '<div class="wonr">' + esc(planTijd(p)) + (p.nr ? ' · ' + esc(p.nr) : '') + (gedaan[p.wo] ? ' <span class="vink">✔ werkbon</span>' : '') + '</div>' +
+      '<div class="t">' + esc(kortNaam(p.klant) || 'Geen klant') + '</div>' +
+      (p.adres ? '<div class="klein">' + esc(p.adres) + '</div>' : '') +
+      (p.oms ? '<div class="klein oms">' + esc(p.oms) + '</div>' : '') + '</button>';
+    personen.forEach((y) => {
+      html += '<section class="persoon' + (y.ik ? ' ik' : '') + '"><div class="persoonkop"><span class="avatar">' + esc(y.naam.charAt(0).toUpperCase()) + '</span>' +
+        '<span class="naam">' + esc(y.naam) + (y.ik && data.kantoor ? ' <span class="zacht">(jij)</span>' : '') + '</span>' +
+        '<span class="telling">' + y.items.length + (y.items.length === 1 ? ' klus' : ' klussen') + '</span></div>' +
+        y.items.map((z) => regel(z.p, z.i)).join('') + '</section>';
     });
-    $('planLijst').innerHTML = html || '<div class="leeg">Er staat deze week niets voor je in de planning. Staat je klus er niet bij? Zoek hem bij <b>Werkorders</b>.</div>';
+    if (!totaal) html += '<div class="leeg">' + (lijst.length ? 'Op deze dag staat er niets in de planning. Kies hierboven een andere dag.' : 'Er staat deze week niets voor je in de planning. Staat je klus er niet bij? Zoek hem bij <b>Werk</b> › <b>Werkorders</b>.') + '</div>';
+    $('planLijst').innerHTML = html;
   }
   function openPlan(i) {
     const p = data.planning[i];
@@ -1437,6 +1493,7 @@
     $('knopUit').addEventListener('click', () => { wis(); data = null; if (window.BEHEER) window.BEHEER.uit(); toonLogin(); });
     $('knopTerug').addEventListener('click', () => { stopLuisteren(); bewaarConcept(); toon(geschiedenis.filter((x) => x !== 'Wo').pop() || 'Planning'); });
     $('planLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
+    $('dagStrip').addEventListener('click', (e) => { const b = e.target.closest('[data-dag]'); if (b) { planDag = b.dataset.dag; tekenPlanning(); } });
     $('bonKlussen').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
     $('knopBonZoek').addEventListener('click', () => { toon('Lijst'); $('zoekWo').focus(); });
     $('knopWerkSpreek').addEventListener('click', () => startLuisteren({ vak: 'werk', tip: 'werkTip', knop: 'knopWerkSpreek', scheiding: '. ', klaar: () => maakNetjes(true) }));
@@ -1460,14 +1517,16 @@
     koppelTeken();
     $('knopVerstuur').addEventListener('click', verstuur);
     $('zoekWo').addEventListener('input', tekenLijst);
+    document.querySelector('.tabs').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-groep]');
+      if (b) { stopLuisteren(); openGroep(b.dataset.groep); }
+    });
     const tabKlik = (e) => {
-      if (e.target.closest('[data-meer]')) { e.stopPropagation(); $('meerMenu').hidden = !$('meerMenu').hidden; return; }
       const b = e.target.closest('button[data-tab]');
       if (b) { stopLuisteren(); toon(b.dataset.tab); }
     };
-    document.querySelector('.tabs').addEventListener('click', tabKlik);
-    $('meerMenu').addEventListener('click', tabKlik);
-    document.addEventListener('click', (e) => { if (!e.target.closest('#meerMenu, #tabMeer')) $('meerMenu').hidden = true; });
+    $('subTabs').addEventListener('click', tabKlik);
+    $('tabBeheer').addEventListener('click', tabKlik);
     ['lijstMijn', 'lijstAndere'].forEach((id) => $(id).addEventListener('click', (e) => {
       const b = e.target.closest('[data-wo]');
       if (b) openWo(b.dataset.wo);
