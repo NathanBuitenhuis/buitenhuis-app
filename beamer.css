@@ -98,3 +98,12 @@ body.muis { cursor: default; }
 .meldlogo { width: 18vh; border-radius: 50%; clip-path: circle(38%); animation: adem 4s ease-in-out infinite; }
 .melding h1 { font-size: calc(var(--s) * 2.6); margin: 2vh 0 1vh; }
 .melding p { font-size: calc(var(--s) * 1.4); color: var(--zacht); max-width: 60ch; }
+
+/* ---------- volledig scherm ---------- */
+.volknop { position: absolute; right: calc(var(--s) * 13); top: 50%; transform: translateY(-50%); z-index: 3; cursor: pointer;
+  display: flex; align-items: center; gap: .5em; background: rgba(255,255,255,.06); border: 1px solid var(--lijn); color: var(--zacht);
+  border-radius: calc(var(--s) * .6); padding: calc(var(--s) * .5); transition: opacity .4s, background .2s, color .2s; }
+.volknop svg { width: calc(var(--s) * 1.6); height: calc(var(--s) * 1.6); display: block; }
+.volknop:hover { background: var(--oranje); color: #fff; border-color: var(--oranje); }
+body.vol .volknop { opacity: 0; pointer-events: none; }
+body.vol.muis .volknop { opacity: 1; pointer-events: auto; }

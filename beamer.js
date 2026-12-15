@@ -236,8 +236,13 @@
   }
 
   /* ---------- klok en tijdlijn ---------- */
+  // Om 00:00 (nieuwe datum) meteen naar de nieuwe dag, ook als er een andere dag gekozen was
+  let klokDag = '';
   function klok() {
     const nu = new Date();
+    const vandaagNu = iso(nu);
+    if (klokDag && klokDag !== vandaagNu) { gekozen = null; dagKeuze = 'vandaag'; haal(); }
+    klokDag = vandaagNu;
     $('klok').textContent = hhmm(nu);
     const t = nu.getHours() + nu.getMinutes() / 60;
     const p = Math.max(0, Math.min(1, (t - DAG_VAN) / (DAG_TOT - DAG_VAN)));
@@ -288,10 +293,23 @@
   let muisTimer = null;
   document.addEventListener('mousemove', () => { document.body.classList.add('muis'); clearTimeout(muisTimer); muisTimer = setTimeout(() => document.body.classList.remove('muis'), 3000); });
 
+  /* ---------- volledig scherm (knop, F-toets of dubbelklik) ---------- */
+  function wisselVol() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  }
+  $('volScherm').addEventListener('click', wisselVol);
+  document.addEventListener('dblclick', wisselVol);
+  document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') wisselVol(); });
+  document.addEventListener('fullscreenchange', () => {
+    document.body.classList.toggle('vol', !!document.fullscreenElement);
+    requestAnimationFrame(passen);
+  });
+
   /* ---------- start ---------- */
   urenLabels();
   klok();
-  setInterval(klok, 15000);
+  setInterval(klok, 5000);
   setInterval(() => { if (data) { status(); vers(); } }, 30000);
   setInterval(wissel, WISSEL_MS);
   window.addEventListener('resize', () => requestAnimationFrame(passen));
