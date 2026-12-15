@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Urencontrole · Buitenhuis</title>
+<link rel="icon" href="icons/icon.svg">
+<link rel="stylesheet" href="controle.css">
+</head>
+<body>
+<header class="kop">
+  <img src="icons/logo.svg" alt="" class="logo">
+  <div class="titel">Urencontrole</div>
+  <div class="weeknav" id="weekNav" hidden>
+    <button id="weekTerug" title="Vorige week">‹</button>
+    <div id="weekTitel"></div>
+    <button id="weekVerder" title="Volgende week">›</button>
+    <button id="weekNu" class="licht">Deze week</button>
+  </div>
+  <div class="rechts" id="kopRechts" hidden>
+    <span id="ritInfo" class="zacht"></span>
+    <button id="knopInstel" class="licht">Instellingen</button>
+    <button id="knopUit" class="licht">Uitloggen</button>
+  </div>
+</header>
+
+<main>
+  <section id="schermLogin" class="login">
+    <h1>Inloggen</h1>
+    <p class="zacht">Alleen voor wie de uren controleert.</p>
+    <label>Naam <input id="lNaam" autocomplete="username"></label>
+    <label>Pincode <input id="lPin" type="password" inputmode="numeric" autocomplete="current-password"></label>
+    <button id="lKnop" class="hoofd">Inloggen</button>
+    <p id="lFout" class="fout" hidden></p>
+  </section>
+
+  <section id="schermWeek" hidden>
+    <div class="legenda">
+      <span><i class="blok ok"></i>klopt</span>
+      <span><i class="blok let"></i>even kijken</span>
+      <span><i class="blok fout"></i>klopt niet</span>
+      <span><i class="blok leeg"></i>nog niet / vrij</span>
+      <label class="filter"><input type="checkbox" id="alleenAfwijk"> alleen afwijkingen</label>
+    </div>
+    <div class="tabelvak"><table id="weekTabel" class="week"></table></div>
+    <aside id="detail" class="detail" hidden></aside>
+  </section>
+
+  <section id="schermInstel" class="instel" hidden>
+    <h2>Instellingen</h2>
+    <p class="zacht">Deze instellingen gelden op deze computer.</p>
+    <label>Melding bij verschil van meer dan <input id="iMarge" type="number" min="5" step="5"> minuten</label>
+    <label>Pauze op een normale werkdag <input id="iPauze" type="number" min="0" step="15"> minuten</label>
+    <label>Pauze alleen aftrekken als de dag langer is dan <input id="iPauzeVanaf" type="number" min="0" step="0.5"> uur</label>
+    <label class="vink"><input id="iWoonwerk" type="checkbox"> Rit van huis naar het eerste adres (en terug naar huis) telt als werktijd</label>
+    <h3>Verlofkaart inlezen</h3>
+    <p class="zacht">Kies het Excel-bestand met de verlofkaarten. De pagina leest per medewerker de contracturen en het verlof per maand. Er wordt niets in het bestand veranderd.</p>
+    <input id="iKaart" type="file" accept=".xlsx">
+    <div id="kaartUitkomst"></div>
+    <div class="knoppen"><button id="iSluit" class="hoofd">Klaar</button></div>
+  </section>
+</main>
+
+<div id="laden" class="laden" hidden>Bezig…</div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="config.js"></script>
+<script src="controle.js"></script>
+</body>
+</html>

@@ -1,0 +1,493 @@
+/* Urencontrole op de pc (kantoor). Leest per week alles uit de app-Sheet (Controle.gs) en
+ * rekent hier de controles uit. Monteurs hoeven niets extra in te vullen.
+ * Proefmodus met verzonnen gegevens: controle.html?demo=1
+ */
+(function () {
+  'use strict';
+  const CFG = window.BUITENHUIS_CONFIG || {};
+  const DEMO = /[?&]demo=1/.test(location.search) || !CFG.endpoint;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+  const voornaam = (s) => norm(String(s || '').trim().split(/\s+/)[0]);
+  const getal = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
+  const uu = (min) => { const m = Math.round(Math.abs(min)); return (min < 0 ? '-' : '') + Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
+  const min = (t) => { const m = String(t || '').match(/(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const duur = (t) => { const m = String(t || '').match(/(\d+):(\d{2})(?::(\d{2}))?/); return m ? Number(m[1]) * 60 + Number(m[2]) + Number(m[3] || 0) / 60 : 0; };
+  const DAGEN = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
+  const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  const ZAAK = /buitenhuis/i;
+  // In Bouwmakers staan ook blokkades als 'verlof' (bijv. "Robbin helpen"). Alleen deze woorden tellen als afwezig.
+  const AFWEZIG = /vakantie|verlof|vrij|ziek|adv|atv|feestdag|snipper|dokter|tandarts|bijzonder|zorg/i;
+
+  /* ---------- instellingen ---------- */
+  const STD = { marge: 30, pauze: 60, pauzeVanaf: 5.5, woonwerk: false };
+  let IN = Object.assign({}, STD);
+  try { IN = Object.assign(IN, JSON.parse(localStorage.getItem('bh_controle_instel') || '{}')); } catch (e) { /* niets */ }
+  const bewaarIn = () => { try { localStorage.setItem('bh_controle_instel', JSON.stringify(IN)); } catch (e) { /* niets */ } };
+
+  /* ---------- server ---------- */
+  let sleutel = '';
+  try { sleutel = sessionStorage.getItem('bh_controle') || ''; } catch (e) { /* niets */ }
+  async function api(req) {
+    $('laden').hidden = false;
+    try {
+      let r;
+      if (DEMO) r = await window.CONTROLE_DEMO(req);
+      else {
+        const res = await fetch(CFG.endpoint, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ controleSleutel: sleutel }, req)) });
+        r = await res.json();
+      }
+      if (r && r.controleOpnieuw) { zetSleutel(''); toonLogin(r.fout); }
+      return r || { ok: false, fout: 'Leeg antwoord' };
+    } catch (e) { return { ok: false, fout: 'Geen verbinding. Probeer het zo nog eens.' }; }
+    finally { $('laden').hidden = true; }
+  }
+  function zetSleutel(s) { sleutel = s; try { s ? sessionStorage.setItem('bh_controle', s) : sessionStorage.removeItem('bh_controle'); } catch (e) { /* niets */ } }
+  function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 3000); }
+
+  /* ---------- schermen ---------- */
+  function scherm(n) {
+    ['Login', 'Week', 'Instel'].forEach((s) => { $('scherm' + s).hidden = s !== n; });
+    $('weekNav').hidden = n !== 'Week'; $('kopRechts').hidden = n === 'Login';
+  }
+  function toonLogin(fout) { scherm('Login'); $('lFout').hidden = !fout; $('lFout').textContent = fout || ''; setTimeout(() => $('lNaam').focus(), 50); }
+
+  $('lKnop').onclick = async () => {
+    const r = await api({ actie: 'controleLogin', naam: $('lNaam').value.trim(), pin: $('lPin').value.trim() });
+    if (!r.ok) { $('lFout').hidden = false; $('lFout').textContent = r.fout || 'Inloggen lukte niet'; return; }
+    $('lPin').value = ''; zetSleutel(r.controleSleutel); laadWeek(maandag(new Date()));
+  };
+  $('lPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lKnop').click(); });
+  $('knopUit').onclick = () => { zetSleutel(''); toonLogin(); };
+
+  /* ---------- week ---------- */
+  let W = null, van = '', gekozen = null;
+  function isoVan(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function datumVan(iso) { return new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)), 12); }
+  function maandag(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return isoVan(x); }
+  function plus(iso, n) { const d = datumVan(iso); d.setDate(d.getDate() + n); return isoVan(d); }
+  function weekNr(iso) { const d = datumVan(iso); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); const j = new Date(d.getFullYear(), 0, 4, 12); return 1 + Math.round(((d - j) / 86400000 - 3 + ((j.getDay() + 6) % 7)) / 7); }
+  const kortDatum = (iso) => Number(iso.slice(8, 10)) + ' ' + MAANDEN[Number(iso.slice(5, 7)) - 1];
+
+  $('weekTerug').onclick = () => laadWeek(plus(van, -7));
+  $('weekVerder').onclick = () => laadWeek(plus(van, 7));
+  $('weekNu').onclick = () => laadWeek(maandag(new Date()));
+  $('alleenAfwijk').onchange = () => tekenWeek();
+
+  async function laadWeek(v) {
+    van = v;
+    const r = await api({ actie: 'controleWeek', van: v });
+    if (!r.ok) { if (!r.controleOpnieuw) toast(r.fout || 'Laden lukte niet'); return; }
+    W = r; reken(); scherm('Week'); tekenWeek();
+    if (gekozen && W.personen.find((p) => p.sl === gekozen.sl)) toonDetail(gekozen.sl, gekozen.datum); else $('detail').hidden = true;
+  }
+
+  /* ---------- rekenen ---------- */
+  function verlofUren(v) {
+    const a = min(v.start), b = min(v.eind);
+    if (a == null || b == null || b <= a) return 8;
+    let m = b - a; if (m >= 6 * 60) m -= 60;
+    return Math.round(m / 15) / 4;
+  }
+
+  function reken() {
+    const personen = [], per = {};
+    const voeg = (naam, extra) => {
+      const sl = voornaam(naam);
+      if (!sl) return null;
+      if (!per[sl]) { per[sl] = Object.assign({ sl: sl, naam: String(naam).trim(), bmId: '', rol: '', dagen: {} }, extra || {}); personen.push(per[sl]); }
+      return per[sl];
+    };
+    (W.medewerkers || []).forEach((m) => voeg(m.naam, { bmId: m.bmId, rol: m.rol, bus: m.bus }));
+    const bijBm = {};
+    personen.forEach((p) => { if (p.bmId) bijBm[String(p.bmId)] = p; });
+    const vind = (wie, mwId) => (mwId && bijBm[String(mwId)]) || per[voornaam(wie)] || null;
+    const contractVan = {};
+    (W.contract || []).forEach((c) => { contractVan[voornaam(c.wie)] = c; });
+
+    personen.forEach((p) => {
+      p.contract = contractVan[p.sl] || null;
+      W.dagen.forEach((d) => { p.dagen[d] = { datum: d, uren: [], werkbonnen: [], plan: [], verlof: [], blok: [], ritten: [] }; });
+    });
+    const zet = (p, d, soort, x) => { if (p && p.dagen[d]) p.dagen[d][soort].push(x); };
+    (W.uren || []).forEach((x) => zet(vind(x.wie), x.datum, 'uren', x));
+    (W.werkbonnen || []).forEach((x) => zet(vind(x.wie), x.datum, 'werkbonnen', x));
+    (W.planning || []).forEach((x) => zet(vind(x.wie, x.mwId), x.datum, 'plan', x));
+    (W.verlof || []).forEach((x) => zet(vind(x.wie, x.mwId), x.datum, AFWEZIG.test(x.soort) && !/eventueel/i.test(x.soort) ? 'verlof' : 'blok', x));
+    (W.ritten || []).forEach((x) => zet(vind(x.wie), x.datum, 'ritten', x));
+
+    personen.forEach((p) => {
+      // Thuisadres = waar de bus 's ochtends het vaakst vertrekt (niet de zaak)
+      const tel = {};
+      W.dagen.forEach((d) => { const r = p.dagen[d].ritten.slice().sort((a, b) => min(a.start) - min(b.start))[0]; if (r && !ZAAK.test(r.van)) tel[r.van] = (tel[r.van] || 0) + 1; });
+      const thuis = Object.keys(tel).sort((a, b) => tel[b] - tel[a])[0] || '';
+      p.thuis = thuis && tel[thuis] >= 2 ? thuis : '';
+      p.heeftBus = W.dagen.some((d) => p.dagen[d].ritten.length);
+      W.dagen.forEach((d, i) => rekenDag(p, p.dagen[d], i));
+      rekenWeek(p);
+    });
+    W.personen = personen;
+    W.akkoordVan = {};
+    (W.akkoord || []).forEach((a) => { W.akkoordVan[voornaam(a.wie)] = a; });
+  }
+
+  function rekenDag(p, D, i) {
+    const melding = (niveau, tekst) => D.meldingen.push({ niveau, tekst });
+    D.meldingen = [];
+    D.ritten.sort((a, b) => min(a.start) - min(b.start));
+    D.geschreven = D.uren.reduce((s, x) => s + (Number(x.uren) || 0), 0) + D.werkbonnen.reduce((s, x) => s + (Number(x.uren) || 0), 0);
+    D.verlofUren = D.verlof.reduce((s, x) => s + verlofUren(x), 0);
+    D.werkdag = i < 5;
+    D.toekomst = D.datum > W.vandaag;
+    D.vandaag = D.datum === W.vandaag;
+    const marge = IN.marge;
+
+    // Bus: eerste vertrek tot laatste aankomst, eventueel zonder woon-werkrit, min pauze
+    D.bus = null;
+    if (D.ritten.length) {
+      const eerste = D.ritten[0], laatste = D.ritten[D.ritten.length - 1];
+      let begin = min(eerste.start), eind = min(laatste.eind || laatste.start), ww = 0;
+      if (!IN.woonwerk && p.thuis) {
+        if (eerste.van === p.thuis && min(eerste.eind) != null) { ww += min(eerste.eind) - begin; begin = min(eerste.eind); }
+        if (laatste.naar === p.thuis && D.ritten.length > 1 && min(laatste.start) != null) { ww += eind - min(laatste.start); eind = min(laatste.start); }
+      }
+      const span = Math.max(0, eind - begin);
+      const pauze = span > IN.pauzeVanaf * 60 ? IN.pauze : 0;
+      D.bus = { begin, eind, span, pauze, woonwerk: ww, uren: Math.max(0, span - pauze) / 60, rij: D.ritten.reduce((s, r) => s + duur(r.rijtijd), 0), km: D.ritten.reduce((s, r) => s + (Number(r.km) || 0), 0) };
+    }
+
+    if (D.toekomst) { D.status = 'leeg'; return; }
+    const dagNorm = p.contract && p.contract.week ? p.contract.week / 5 : 8;
+    const deeltijd = p.contract && p.contract.week && p.contract.week < 38;
+
+    if (!D.werkdag) {
+      if (D.geschreven) melding('info', 'Weekenduren: ' + getal(D.geschreven) + ' uur geschreven.');
+      if (D.bus && !D.geschreven) melding('info', 'Bus heeft in het weekend gereden (' + uu(D.bus.span) + ').');
+    } else if (!D.geschreven && !D.verlofUren) {
+      if (D.vandaag) melding('info', 'Vandaag nog geen uren (dag is nog bezig).');
+      else if (D.bus) melding('fout', 'Geen uren geschreven, maar de bus heeft wel gereden (' + uu(D.bus.begin) + ' tot ' + uu(D.bus.eind) + ').');
+      else if (deeltijd) melding('let', 'Geen uren en geen verlof. Vrije dag (deeltijd)?');
+      else melding('fout', 'Geen uren en geen verlof.');
+    }
+
+    if (D.verlofUren && D.geschreven && D.geschreven + D.verlofUren > dagNorm + marge / 60) {
+      melding('let', 'Verlof (' + getal(D.verlofUren) + ' u) en toch ' + getal(D.geschreven) + ' uur geschreven.');
+    }
+    if (D.verlofUren && D.bus && !D.geschreven) melding('let', 'Verlof, maar de bus heeft wel gereden (' + uu(D.bus.span) + ').');
+
+    if (D.bus && D.geschreven && !D.vandaag) {
+      const verschil = D.geschreven * 60 - D.bus.uren * 60;
+      if (Math.abs(verschil) > marge) {
+        melding(Math.abs(verschil) > marge * 2 ? 'fout' : 'let', (verschil > 0 ? 'Meer' : 'Minder') + ' uren geschreven dan de bus laat zien: ' +
+          getal(D.geschreven) + ' u geschreven, bus ' + getal(Math.round(D.bus.uren * 4) / 4) + ' u (' + uu(D.bus.begin) + '–' + uu(D.bus.eind) + (D.bus.pauze ? ', min ' + D.bus.pauze + ' min pauze' : '') + ').');
+      }
+    }
+    if (D.geschreven && !D.bus && p.heeftBus && D.werkdag && !D.vandaag) {
+      const alleenWerkplaats = D.uren.length && !D.werkbonnen.length && D.uren.every((x) => /werkplaats|overig/i.test(x.soort));
+      if (!alleenWerkplaats) melding('info', 'Uren geschreven maar de bus heeft niet gereden (meegereden met een collega?).');
+    }
+
+    // Klus-adres tegen de plekken waar de bus stond
+    if (D.ritten.length) {
+      const plekken = norm(D.ritten.map((r) => r.van + ' ' + r.naar).join(' '));
+      const klussen = D.werkbonnen.map((w) => ({ nr: w.nr, tekst: w.klant + ' ' + w.adres }))
+        .concat(D.uren.filter((u) => u.soort === 'Klus').map((u) => ({ nr: u.nr, tekst: u.klant + ' ' + ((D.plan.find((x) => x.nr && x.nr === u.nr) || {}).adres || '') })));
+      const gezien = {};
+      klussen.forEach((k) => {
+        if (!k.nr || gezien[k.nr]) return; gezien[k.nr] = 1;
+        const woorden = String(k.tekst).split(/[\s,]+/).map(norm).filter((w) => w.length >= 5 && !/^(camping|vakantiepark|recreatiepark|europarcs|landal|roompot|park|chalet|stacaravan|kavel|nederland)$/.test(w));
+        const pc = (String(k.tekst).match(/\b\d{4}\s?[A-Z]{2}\b/) || [])[0];
+        const raak = (pc && plekken.indexOf(norm(pc)) >= 0) || woorden.some((w) => plekken.indexOf(w) >= 0);
+        if (woorden.length && !raak) melding('let', 'Uren op ' + k.nr + ' (' + String(k.tekst).trim().slice(0, 50) + '), maar de bus is daar niet gezien.');
+      });
+    }
+
+    // Gepland maar geen uren op die klus
+    const metUren = {};
+    D.werkbonnen.forEach((w) => { if (w.nr) metUren[w.nr] = 1; });
+    D.uren.forEach((u) => { if (u.nr) metUren[u.nr] = 1; });
+    if (!D.vandaag) D.plan.forEach((x) => { if (x.nr && !metUren[x.nr] && (D.geschreven || D.bus)) melding('info', 'Gepland op ' + x.nr + ' (' + (x.klant || x.adres || '').slice(0, 40) + '), maar daar geen uren op.'); });
+
+    const ernst = D.meldingen.reduce((m, x) => Math.max(m, { info: 0, let: 1, fout: 2 }[x.niveau] || 0), 0);
+    D.status = ernst === 2 ? 'fout' : ernst === 1 ? 'let' : (D.geschreven || D.verlofUren) ? 'ok' : 'leeg';
+  }
+
+  function rekenWeek(p) {
+    const ds = W.dagen.map((d) => p.dagen[d]);
+    p.totaal = ds.reduce((s, D) => s + D.geschreven, 0);
+    p.verlofTot = ds.reduce((s, D) => s + D.verlofUren, 0);
+    p.busTot = ds.reduce((s, D) => s + (D.bus && !D.toekomst ? D.bus.uren : 0), 0);
+    p.weekStatus = '';
+    const afgelopen = W.dagen[4] < W.vandaag;
+    if (p.contract && p.contract.week && afgelopen) {
+      const tekort = p.contract.week - p.totaal - p.verlofTot;
+      p.tekort = tekort;
+      if (Math.abs(tekort) * 60 > IN.marge) p.weekStatus = Math.abs(tekort) > 4 ? 'fout' : 'let';
+    }
+    p.ergste = ds.reduce((m, D) => (D.status === 'fout' ? 'fout' : D.status === 'let' && m !== 'fout' ? 'let' : m), p.weekStatus || '');
+  }
+
+  /* ---------- tekenen ---------- */
+  function tekenWeek() {
+    $('weekTitel').textContent = 'Week ' + weekNr(van) + ' · ' + kortDatum(van) + ' – ' + kortDatum(plus(van, 6));
+    $('ritInfo').textContent = W.rittenBijgewerkt ? 'Ritten bijgewerkt ' + W.rittenBijgewerkt.slice(8, 10) + '-' + W.rittenBijgewerkt.slice(5, 7) + ' ' + W.rittenBijgewerkt.slice(11) : 'Nog geen ritten uit TraxGo';
+    const weekend = W.dagen.slice(5).filter((d) => W.personen.some((p) => p.dagen[d].geschreven || p.dagen[d].ritten.length));
+    const toonDagen = W.dagen.slice(0, 5).concat(weekend);
+    const alleen = $('alleenAfwijk').checked;
+    let h = '<thead><tr><th>Medewerker</th>' + toonDagen.map((d) => '<th class="dag' + (d === W.vandaag ? ' vandaag' : '') + '">' + DAGEN[W.dagen.indexOf(d)] + ' ' + kortDatum(d) + '</th>').join('') + '<th>Week</th><th>Akkoord</th></tr></thead><tbody>';
+    W.personen.forEach((p) => {
+      const akk = W.akkoordVan[p.sl];
+      const leeg = !p.totaal && !p.verlofTot && !p.heeftBus;
+      if (alleen && (!p.ergste || (akk && akk.status === 'akkoord'))) return;
+      if (leeg && !p.contract && /beheer|kantoor/i.test(p.rol)) return; // kantoor zonder uren en zonder bus: niet tonen
+      h += '<tr class="' + (akk && akk.status === 'akkoord' ? 'akkoord' : '') + '"><td class="naam" data-p="' + p.sl + '">' + esc(p.naam) +
+        '<div class="klein">' + (p.contract && p.contract.week ? getal(p.contract.week) + ' u/week' : 'contract onbekend') + (p.heeftBus ? ' · bus' : '') + '</div></td>';
+      toonDagen.forEach((d) => {
+        const D = p.dagen[d], we = W.dagen.indexOf(d) >= 5;
+        let inhoud = '';
+        if (D.geschreven || D.verlofUren || D.bus) {
+          inhoud = '<div class="getal">' + (D.geschreven ? getal(D.geschreven) : '–') + (D.geschreven ? ' <small>u</small>' : '') + '</div>';
+          if (D.verlofUren) inhoud += '<div><span class="label verlof">verlof ' + getal(D.verlofUren) + '</span></div>';
+          if (D.bus) inhoud += '<div class="klein"><span class="label bus">bus</span>' + uu(D.bus.begin) + '–' + uu(D.bus.eind) + ' · ' + getal(Math.round(D.bus.uren * 4) / 4) + ' u</div>';
+        } else inhoud = '<div class="klein">' + (D.toekomst ? '' : D.werkdag ? 'niets' : '') + '</div>';
+        const m = D.meldingen.filter((x) => x.niveau !== 'info').length;
+        if (m) inhoud += '<div class="klein">' + m + (m === 1 ? ' punt' : ' punten') + '</div>';
+        h += '<td class="cel ' + D.status + (we ? ' weekend' : '') + (gekozen && gekozen.sl === p.sl && gekozen.datum === d ? ' gekozen' : '') + '" data-p="' + p.sl + '" data-d="' + d + '">' + inhoud + '</td>';
+      });
+      h += '<td class="tot ' + p.weekStatus + '"><div class="getal">' + getal(p.totaal) + ' u</div><div class="klein">' +
+        (p.verlofTot ? '+ ' + getal(p.verlofTot) + ' verlof<br>' : '') + (p.contract && p.contract.week ? 'van ' + getal(p.contract.week) : '') +
+        (p.busTot ? '<br>bus ' + getal(Math.round(p.busTot * 4) / 4) + ' u' : '') + '</div></td>';
+      h += '<td class="akk" data-p="' + p.sl + '">' + akkHtml(p, akk) + '</td></tr>';
+    });
+    h += '</tbody>';
+    $('weekTabel').innerHTML = h;
+  }
+
+  function akkHtml(p, a) {
+    if (a && a.status === 'akkoord') return '<div class="gedaan">✓ Akkoord</div><div class="klein">' + esc(a.door.split(' ')[0]) + ', ' + esc(a.tijd.slice(8, 10) + '-' + a.tijd.slice(5, 7)) + '</div><button data-akk="">Terugdraaien</button>';
+    let h = '';
+    if (a && a.status === 'vraag') h += '<div class="vraag">? Navragen</div><div class="klein">' + esc(a.opm) + '</div>';
+    return h + '<button class="ja" data-akk="akkoord">Akkoord</button><button data-akk="vraag">Navragen</button>';
+  }
+
+  $('weekTabel').addEventListener('click', async (e) => {
+    const knop = e.target.closest('button[data-akk]');
+    if (knop) {
+      const td = knop.closest('td'), p = W.personen.find((x) => x.sl === td.dataset.p), status = knop.dataset.akk;
+      if (status === 'vraag' && !td.querySelector('textarea')) {
+        td.insertAdjacentHTML('beforeend', '<textarea rows="2" placeholder="Wat moet er nagevraagd worden?"></textarea><button data-akk="vraag">Bewaar</button>');
+        td.querySelector('textarea').focus(); return;
+      }
+      const opm = td.querySelector('textarea') ? td.querySelector('textarea').value.trim() : '';
+      const r = await api({ actie: 'controleAkkoord', week: van, wie: p.naam, status: status, opm: opm });
+      if (!r.ok) { toast(r.fout || 'Opslaan lukte niet'); return; }
+      toast(status === 'akkoord' ? 'Week van ' + p.naam + ' akkoord' : status === 'vraag' ? 'Bewaard' : 'Teruggedraaid');
+      laadWeek(van); return;
+    }
+    const td = e.target.closest('td.cel, td.naam');
+    if (!td) return;
+    toonDetail(td.dataset.p, td.dataset.d || '');
+  });
+
+  function balk(soort, a, b, tekst, titel) {
+    if (a == null || b == null) return '';
+    const L = 5 * 60, R = 20 * 60;
+    const x = Math.max(0, (Math.max(a, L) - L) / (R - L) * 100), w = Math.max(0.8, (Math.min(b, R) - Math.max(a, L)) / (R - L) * 100);
+    return '<div class="stuk ' + soort + '" style="left:' + x + '%;width:' + w + '%" title="' + esc(titel || tekst) + '">' + esc(tekst) + '</div>';
+  }
+
+  function toonDetail(sl, datum) {
+    const p = W.personen.find((x) => x.sl === sl);
+    if (!p) return;
+    gekozen = { sl, datum };
+    document.querySelectorAll('td.cel.gekozen').forEach((x) => x.classList.remove('gekozen'));
+    const td = document.querySelector('td.cel[data-p="' + sl + '"][data-d="' + datum + '"]');
+    if (td) td.classList.add('gekozen');
+    const el = $('detail');
+    el.hidden = false;
+    if (!datum) { el.innerHTML = persoonHtml(p); return; }
+    const D = p.dagen[datum];
+    let h = '<button class="sluit" title="Sluiten">×</button><h2>' + esc(p.naam) + '</h2><div class="zacht">' + ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag', 'zondag'][W.dagen.indexOf(datum)] + ' ' + kortDatum(datum) + '</div>';
+    h += '<ul class="meldingen">' + (D.meldingen.length ? D.meldingen.map((m) => '<li class="' + m.niveau + '">' + esc(m.tekst) + '</li>').join('') : (D.toekomst ? '<li class="info">Deze dag is nog niet geweest.</li>' : '<li class="ok">Niets bijzonders gevonden.</li>')) + '</ul>';
+    h += '<div class="cijfers"><div><b>' + getal(D.geschreven) + '</b><span>uur geschreven</span></div><div><b>' + (D.bus ? getal(Math.round(D.bus.uren * 4) / 4) : '–') + '</b><span>uur volgens bus</span></div>' +
+      '<div><b>' + (D.verlofUren ? getal(D.verlofUren) : '–') + '</b><span>uur verlof</span></div><div><b>' + (D.bus ? getal(Math.round(D.bus.km)) : '–') + '</b><span>km gereden</span></div></div>';
+
+    // tijdlijn 05:00 - 20:00
+    let tl = '<div class="tijdlijn"><div class="baan" data-naam="Planning">' + D.plan.map((x) => balk('plan', min(x.start), min(x.eind), (x.nr || '') + ' ' + (x.klant || ''), x.start + '–' + x.eind + ' ' + x.klant + ' ' + x.adres)).join('') +
+      D.verlof.map((x) => balk('verlof', min(x.start), min(x.eind), x.soort)).join('') + D.blok.map((x) => balk('plan', min(x.start), min(x.eind), x.soort)).join('') + '</div>';
+    tl += '<div class="baan" data-naam="Bus">';
+    D.ritten.forEach((r, i) => {
+      tl += balk('rit', min(r.start), min(r.eind), '', r.start + '–' + r.eind + ' rijden: ' + r.van + ' → ' + r.naar);
+      const volg = D.ritten[i + 1];
+      if (volg) tl += balk('stil', min(r.eind), min(volg.start), r.naar.split(',')[0], r.eind + '–' + volg.start + ' stil bij ' + r.naar);
+    });
+    tl += '</div><div class="baan" data-naam="Uren">' + D.werkbonnen.map((w) => balk('uren', min(w.begin), min(w.eind), w.nr + ' ' + getal(w.uren) + 'u', 'Werkbon ' + w.nr + ' ' + w.klant)).join('') +
+      D.uren.map((u) => balk('uren', min(u.van), min(u.tot), (u.soort === 'Klus' ? u.nr : u.soort) + ' ' + getal(u.uren) + 'u')).join('') + '</div>';
+    tl += '<div class="schaal">' + [6, 8, 10, 12, 14, 16, 18].map((u) => '<span style="left:' + ((u * 60 - 300) / 900 * 100) + '%">' + u + ':00</span>').join('') + '</div></div>';
+    h += '<h3>Tijdlijn</h3>' + tl;
+
+    if (D.werkbonnen.length || D.uren.length) {
+      h += '<h3>Geschreven uren</h3><table class="lijst"><tr><th>Wat</th><th>Tijd</th><th>Uren</th></tr>' +
+        D.werkbonnen.map((w) => '<tr><td>Werkbon ' + esc(w.nr) + '<div class="klein">' + esc(w.klant) + (w.adres ? ', ' + esc(w.adres) : '') + '</div></td><td>' + esc(w.begin && w.eind ? w.begin + '–' + w.eind : '') + '</td><td>' + getal(w.uren) + '</td></tr>').join('') +
+        D.uren.map((u) => '<tr><td>' + esc(u.soort === 'Klus' ? u.nr + ' ' + u.klant : u.soort) + (u.opm ? '<div class="klein">' + esc(u.opm) + '</div>' : '') + '</td><td>' + esc(u.van && u.tot ? u.van + '–' + u.tot : '') + '</td><td>' + getal(u.uren) + '</td></tr>').join('') + '</table>';
+    }
+    if (D.ritten.length) {
+      h += '<h3>Ritten van de bus' + (D.ritten[0].kenteken ? ' (' + esc(D.ritten[0].kenteken) + ')' : '') + '</h3><table class="lijst"><tr><th>Tijd</th><th>Van → naar</th><th>Km</th></tr>' +
+        D.ritten.map((r) => '<tr><td>' + esc(r.start + '–' + r.eind) + '</td><td>' + esc(r.van) + ' → <b>' + esc(r.naar) + '</b>' + (r.stil ? '<div class="klein">daarna ' + esc(uu(duur(r.stil))) + ' stil</div>' : '') + '</td><td>' + (r.km ? getal(r.km) : '') + '</td></tr>').join('') + '</table>';
+      if (D.bus && D.bus.woonwerk) h += '<p class="klein">Woon-werkrit (' + uu(D.bus.woonwerk) + ') telt niet mee. Aanpassen bij Instellingen.</p>';
+    }
+    if (D.plan.length || D.blok.length || D.verlof.length) h += '<h3>Planning</h3><table class="lijst">' + D.plan.map((x) => '<tr><td>' + esc(x.start + '–' + x.eind) + '</td><td>' + esc(x.nr) + ' ' + esc(x.klant) + '<div class="klein">' + esc(x.adres) + '</div></td></tr>').join('') +
+      D.verlof.concat(D.blok).map((x) => '<tr><td>' + esc(x.start + '–' + x.eind) + '</td><td>' + esc(x.soort) + '<div class="klein">' + (D.verlof.indexOf(x) >= 0 ? 'afwezig (Bouwmakers)' : 'notitie in de planning, telt niet als verlof') + '</div></td></tr>').join('') + '</table>';
+    el.innerHTML = h;
+  }
+
+  function persoonHtml(p) {
+    let h = '<button class="sluit" title="Sluiten">×</button><h2>' + esc(p.naam) + '</h2><div class="zacht">Week ' + weekNr(van) + '</div>';
+    h += '<div class="cijfers"><div><b>' + getal(p.totaal) + '</b><span>uur geschreven</span></div><div><b>' + getal(p.verlofTot) + '</b><span>uur verlof</span></div><div><b>' +
+      (p.contract && p.contract.week ? getal(p.contract.week) : '–') + '</b><span>contracturen</span></div><div><b>' + getal(Math.round(p.busTot * 4) / 4) + '</b><span>uur volgens bus</span></div></div>';
+    const maanden = [...new Set([van.slice(0, 7), plus(van, 6).slice(0, 7)])];
+    h += '<h3>Verlof per maand</h3><table class="lijst"><tr><th>Maand</th><th>Verlofkaart</th><th>Bouwmakers</th></tr>' + maanden.map((m) => {
+      const kaart = p.contract ? p.contract.maand[Number(m.slice(5, 7))] : null;
+      const bm = (W.verlofMaand || {})[m + '|' + p.bmId];
+      return '<tr><td>' + MAANDEN[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4) + '</td><td>' + (kaart != null ? getal(kaart) + ' u' : '–') + '</td><td>' + (bm != null ? getal(bm) + ' u' : '–') + '</td></tr>';
+    }).join('') + '</table><p class="klein">Verlofkaart = ingelezen Excel (Instellingen). Bouwmakers = verlof in de planning.</p>';
+    if (p.thuis) h += '<p class="klein">Bus vertrekt meestal vanaf: ' + esc(p.thuis) + '</p>';
+    const alle = W.dagen.map((d) => p.dagen[d]).filter((D) => D.meldingen.length);
+    if (alle.length) h += '<h3>Punten deze week</h3><ul class="meldingen">' + alle.map((D) => D.meldingen.map((m) => '<li class="' + m.niveau + '"><b>' + DAGEN[W.dagen.indexOf(D.datum)] + '</b> ' + esc(m.tekst) + '</li>').join('')).join('') + '</ul>';
+    return h;
+  }
+  $('detail').addEventListener('click', (e) => { if (e.target.closest('.sluit')) { $('detail').hidden = true; gekozen = null; document.querySelectorAll('td.cel.gekozen').forEach((x) => x.classList.remove('gekozen')); } });
+
+  /* ---------- instellingen ---------- */
+  $('knopInstel').onclick = () => {
+    $('iMarge').value = IN.marge; $('iPauze').value = IN.pauze; $('iPauzeVanaf').value = IN.pauzeVanaf; $('iWoonwerk').checked = IN.woonwerk;
+    $('kaartUitkomst').innerHTML = ''; $('iKaart').value = '';
+    scherm('Instel');
+  };
+  $('iSluit').onclick = () => {
+    IN.marge = Math.max(5, Number($('iMarge').value) || STD.marge);
+    IN.pauze = Math.max(0, Number($('iPauze').value) || 0);
+    IN.pauzeVanaf = Math.max(0, Number(String($('iPauzeVanaf').value).replace(',', '.')) || 0);
+    IN.woonwerk = $('iWoonwerk').checked;
+    bewaarIn();
+    if (W && herlaad) { herlaad = false; laadWeek(van); } else if (W) { reken(); scherm('Week'); tekenWeek(); if (gekozen) toonDetail(gekozen.sl, gekozen.datum); } else laadWeek(maandag(new Date()));
+  };
+
+  let kaartRegels = null, herlaad = false;
+  $('iKaart').onchange = async () => {
+    const f = $('iKaart').files[0];
+    if (!f) return;
+    try {
+      const bladen = await leesXlsx(await f.arrayBuffer());
+      kaartRegels = verlofkaart(bladen, (W && W.medewerkers) || []);
+      if (!kaartRegels.length) { $('kaartUitkomst').innerHTML = '<p class="fout">Geen verlofkaart gevonden in dit bestand (zocht een kolom "Naam" met de maanden jan t/m dec).</p>'; return; }
+      $('kaartUitkomst').innerHTML = '<table class="kaartlijst"><tr><th>Naam</th><th>Uren/week</th>' + MAANDEN.map((m) => '<th>' + m + '</th>').join('') + '</tr>' +
+        kaartRegels.map((r) => '<tr><td>' + esc(r.wie) + '</td><td>' + getal(r.week) + '</td>' + MAANDEN.map((m, i) => '<td>' + (r.maand[i + 1] ? getal(r.maand[i + 1]) : '') + '</td>').join('') + '</tr>').join('') +
+        '</table><div class="knoppen"><button id="kaartBewaar" class="hoofd">Deze ' + kaartRegels.length + ' bewaren</button></div>';
+      $('kaartBewaar').onclick = async () => {
+        const r = await api({ actie: 'controleContract', regels: kaartRegels });
+        if (!r.ok) { toast(r.fout || 'Bewaren lukte niet'); return; }
+        toast(r.aantal + ' medewerkers bewaard'); $('kaartUitkomst').innerHTML = '<p>Bewaard. Klik op Klaar.</p>';
+        herlaad = true;
+      };
+    } catch (e) { $('kaartUitkomst').innerHTML = '<p class="fout">Kon het bestand niet lezen: ' + esc(e.message) + '</p>'; }
+  };
+
+  // Zoekt in elk tabblad een rij met "Naam" en daaronder/ernaast de maanden. Kiest het tabblad met de meeste bekende medewerkers.
+  function verlofkaart(bladen, medewerkers) {
+    const bekend = new Set(medewerkers.map((m) => voornaam(m.naam)));
+    const MND = { jan: 1, feb: 2, mrt: 3, maart: 3, apr: 4, mei: 5, jun: 6, juni: 6, jul: 7, juli: 7, aug: 8, sep: 9, sept: 9, okt: 10, nov: 11, dec: 12 };
+    let beste = [], besteScore = -1;
+    bladen.forEach((b) => {
+      const g = b.rijen;
+      for (let r = 0; r < Math.min(g.length, 15); r++) {
+        if (norm((g[r] || [])[0]) !== 'naam') continue;
+        const kol = {};
+        [r, r + 1].forEach((rr) => (g[rr] || []).forEach((c, j) => { const m = MND[norm(c)]; if (m && !kol[m] && j > 1) kol[m] = j; }));
+        if (Object.keys(kol).length < 10) continue;
+        const regels = [];
+        for (let rr = r + 1; rr < g.length; rr++) {
+          const naam = String((g[rr] || [])[0] || '').trim();
+          if (!naam) { if (regels.length) break; continue; }
+          const ct = String((g[rr] || [])[1] == null ? '' : g[rr][1]);
+          const week = (ct.match(/\d+(?:[.,]\d+)?/g) || []).reduce((s, x) => s + Number(x.replace(',', '.')), 0);
+          if (!week || /^\d/.test(naam)) continue;
+          const maand = {};
+          for (let m = 1; m <= 12; m++) { const v = Number(String((g[rr] || [])[kol[m]] == null ? '' : g[rr][kol[m]]).replace(',', '.')); maand[m] = isFinite(v) ? v : 0; }
+          regels.push({ wie: naam, week: week, maand: maand });
+        }
+        const score = regels.filter((x) => bekend.has(voornaam(x.wie))).length * 100 + regels.length;
+        if (score > besteScore) { besteScore = score; beste = regels; }
+      }
+    });
+    return beste;
+  }
+
+  /* ---------- klein xlsx-leesprogramma (zonder extra bibliotheek) ---------- */
+  async function leesXlsx(buf) {
+    const dv = new DataView(buf), u8 = new Uint8Array(buf);
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('geen Excel-bestand (.xlsx)');
+    const n = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const bestanden = {};
+    for (let i = 0; i < n; i++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const methode = dv.getUint16(p + 10, true), grootte = dv.getUint32(p + 20, true);
+      const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lok = dv.getUint32(p + 42, true);
+      const naam = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+      bestanden[naam] = { methode, grootte, lok };
+      p += 46 + nl + xl + cl;
+    }
+    const lees = async (naam) => {
+      const b = bestanden[naam];
+      if (!b) return '';
+      const start = b.lok + 30 + dv.getUint16(b.lok + 26, true) + dv.getUint16(b.lok + 28, true);
+      const data = u8.subarray(start, start + b.grootte);
+      if (b.methode === 0) return new TextDecoder().decode(data);
+      const s = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return await new Response(s).text();
+    };
+    const xml = (t) => new DOMParser().parseFromString(t, 'application/xml');
+    const strings = [];
+    const ss = await lees('xl/sharedStrings.xml');
+    if (ss) [...xml(ss).getElementsByTagName('si')].forEach((si) => strings.push([...si.getElementsByTagName('t')].map((t) => t.textContent).join('')));
+    const rels = {};
+    [...xml(await lees('xl/_rels/workbook.xml.rels')).getElementsByTagName('Relationship')].forEach((r) => { rels[r.getAttribute('Id')] = r.getAttribute('Target'); });
+    const uit = [];
+    for (const s of [...xml(await lees('xl/workbook.xml')).getElementsByTagName('sheet')]) {
+      const rid = s.getAttribute('r:id') || s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+      let doel = rels[rid] || '';
+      doel = doel.replace(/^\/?xl\//, '').replace(/^\//, '');
+      const blad = xml(await lees('xl/' + doel));
+      const rijen = [];
+      [...blad.getElementsByTagName('row')].forEach((row) => {
+        const ri = Number(row.getAttribute('r')) - 1, rij = [];
+        [...row.getElementsByTagName('c')].forEach((c) => {
+          const ref = c.getAttribute('r') || '', letters = ref.replace(/\d+/g, '');
+          let col = 0; for (const ch of letters) col = col * 26 + ch.charCodeAt(0) - 64;
+          const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+          let w = v ? v.textContent : '';
+          if (t === 's') w = strings[Number(w)] || '';
+          else if (t === 'inlineStr') w = [...c.getElementsByTagName('t')].map((x) => x.textContent).join('');
+          else if (t !== 'str' && w !== '' && !isNaN(Number(w))) w = Number(w);
+          rij[col - 1] = w;
+        });
+        rijen[ri] = rij;
+      });
+      uit.push({ naam: s.getAttribute('name'), rijen: Array.from(rijen, (r) => r || []) });
+    }
+    return uit;
+  }
+
+  /* ---------- start ---------- */
+  window.__controle = { leesXlsx, verlofkaart, reken: () => reken(), get W() { return W; } };
+  if (DEMO) {
+    const s = document.createElement('script'); s.src = 'controle-demo.js';
+    s.onload = () => { zetSleutel('demo'); laadWeek(maandag(new Date())); };
+    document.body.appendChild(s);
+  } else if (sleutel) laadWeek(maandag(new Date()));
+  else toonLogin();
+})();
