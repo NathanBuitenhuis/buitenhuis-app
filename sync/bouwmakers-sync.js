@@ -379,10 +379,33 @@ window.BuitenhuisSync = (function () {
     return uit;
   }
 
+  // Snelle planning-check voor de beamer (scan-sync.js roept dit elke paar minuten aan).
+  // Haalt alleen de planning op; stuurt hem alleen naar de app als er iets veranderd is.
+  // Werkordernummers komen uit de laatste volledige run, of uit een losse werkorderlijst (max 1x per half uur).
+  let laatsteWos = null, wosTijd = 0, laatstePlan = '';
+  async function planningSnel(cfg) {
+    if (!laatsteWos || Date.now() - wosTijd > 30 * 60000) {
+      const rows = await grid('workorders_index');
+      laatsteWos = rows.map((w) => ({ id: w.id, nr: w.document_number }));
+      wosTijd = Date.now();
+    }
+    const plan = await planning(laatsteWos);
+    const vinger = JSON.stringify(plan);
+    let verstuurd = false;
+    if (vinger !== laatstePlan) {
+      await naarApp(cfg, { actie: 'planning', rijen: plan });
+      laatstePlan = vinger;
+      verstuurd = true;
+    }
+    try { await naarApp(cfg, { actie: 'beamerGecheckt' }); } catch (e) { /* Beamer.gs nog niet live */ }
+    return { regels: plan.length, verstuurd: verstuurd };
+  }
+
   async function run(cfg) {
     const log = [];
     // 1. werkorders
     const wos = await werkorders();
+    laatsteWos = wos; wosTijd = Date.now();
     await naarApp(cfg, { actie: 'werkorders', rijen: wos });
     log.push(wos.length + ' open werkorders naar de app');
     if (werkorders.klanten && werkorders.klanten.length) {
@@ -393,6 +416,7 @@ window.BuitenhuisSync = (function () {
     // 1b. planning
     const plan = await planning(wos);
     await naarApp(cfg, { actie: 'planning', rijen: plan });
+    laatstePlan = JSON.stringify(plan);
     log.push(plan.length + ' planningsregels naar de app');
 
     // 1c. verlof voor de urencontrole (faalt stil als Controle.gs nog niet live staat)
@@ -445,5 +469,5 @@ window.BuitenhuisSync = (function () {
     return log;
   }
 
-  return { run, werkorders, planning, verlof, teams, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
+  return { run, planningSnel, werkorders, planning, verlof, teams, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
 })();

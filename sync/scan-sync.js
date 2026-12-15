@@ -7,6 +7,7 @@
  *   BuitenhuisScanSync.wacht({ endpoint, syncSleutel }) -> blijft draaien: elke minuut kijken of iemand
  *        in de app op "Nu syncen" drukte; zo ja meteen syncen (scans, en werkbonnen als BuitenhuisSync
  *        ook in dit tabblad geladen is). Stoppen: BuitenhuisScanSync.stop()
+ *        Is BuitenhuisSync geladen, dan ook elke 5 minuten de planning (voor de beamer); planningMinuten: 0 = uit.
  *
  * Per scan: de pdf bij de werkorder (Bestanden) + een notitie met wat de app las, daarna status
  * 'in Bouwmakers' in de Sheet. Er gaat niets naar klanten; er wordt geen offerte gemaakt.
@@ -158,6 +159,8 @@
       // en de vraag blijft staan tot er weer iemand ingelogd is.
       const bm = await fetch('/workorders/index', { credentials: 'include' });
       if (/\/login/.test(bm.url) || !bm.ok) { console.warn('[scan-sync] Bouwmakers uitgelogd, wacht'); return; }
+      // Planning voor de beamer: elke paar minuten (werkdagen 06:30-18:00) kijken of Bouwmakers iets veranderde.
+      await planningCheck();
       const v = await server({ actie: 'syncVraag' });
       if (v.nu) {
         console.log('[scan-sync] Nu syncen gevraagd door ' + v.door);
@@ -168,6 +171,19 @@
       }
     } catch (e) { console.warn('[scan-sync] ' + e.message); }
     finally { bezig = false; }
+  }
+  let planningLaatst = 0;
+  async function planningCheck() {
+    const min = opties.planningMinuten == null ? 5 : opties.planningMinuten;
+    if (!min || !window.BuitenhuisSync || !window.BuitenhuisSync.planningSnel) return;
+    const d = new Date(), t = d.getHours() * 60 + d.getMinutes();
+    if (d.getDay() === 0 || d.getDay() === 6 || t < 390 || t > 1080) return;
+    if (Date.now() - planningLaatst < min * 60000 - 5000) return;
+    planningLaatst = Date.now();
+    try {
+      const r = await window.BuitenhuisSync.planningSnel({ endpoint: opties.endpoint, syncSleutel: opties.syncSleutel });
+      if (r.verstuurd) console.log('[scan-sync] planning bijgewerkt (' + r.regels + ' regels)');
+    } catch (e) { console.warn('[scan-sync] planning: ' + e.message); }
   }
   function wacht(o) {
     o = Object.assign({ endpoint: '', syncSleutel: localStorage.getItem('bh_sync') }, o || {});

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Planning · Buitenhuis</title>
+<link rel="icon" href="icons/icon.svg">
+<link rel="stylesheet" href="beamer.css">
+</head>
+<body>
+<div class="achtergrond" aria-hidden="true">
+  <div class="gloed g1"></div><div class="gloed g2"></div>
+  <img src="icons/icon.svg" class="watermerk" alt="">
+</div>
+
+<header class="kop">
+  <div class="merk">
+    <div class="logovak">
+      <img src="icons/logo.svg" alt="Buitenhuis" class="logo">
+      <span class="glans"></span>
+    </div>
+  </div>
+  <div class="dagtitel">
+    <div id="welkeDag" class="welke">Planning vandaag</div>
+    <div id="datum" class="datum"></div>
+  </div>
+  <div class="klokvak">
+    <div id="klok" class="klok">--:--</div>
+    <div id="vers" class="vers"></div>
+  </div>
+</header>
+
+<main id="bord" class="bord"></main>
+
+<section id="melding" class="melding" hidden>
+  <img src="icons/icon.svg" alt="" class="meldlogo">
+  <h1 id="meldTitel"></h1>
+  <p id="meldTekst"></p>
+</section>
+
+<footer class="voet">
+  <div class="tijdlijn" id="tijdlijn">
+    <div class="spoor"><div class="gedaan" id="gedaan"></div></div>
+    <div class="busje" id="busje">
+      <svg viewBox="0 0 64 34" aria-hidden="true"><path d="M4 8a4 4 0 0 1 4-4h30v22H4z" fill="#f28a1c"/><path d="M38 10h11l9 9v7H38z" fill="#e97200"/><path d="M41 13h7l6 6H41z" fill="#ffdfb6"/><rect x="7" y="8" width="26" height="3" rx="1.5" fill="#fff" opacity=".85"/><circle cx="15" cy="27" r="5" fill="#24282c" stroke="#fff" stroke-width="2"/><circle cx="48" cy="27" r="5" fill="#24282c" stroke="#fff" stroke-width="2"/></svg>
+    </div>
+    <div class="uren" id="urenLabels"></div>
+  </div>
+  <div class="onder">
+    <div id="afwezig" class="regel"></div>
+    <div id="nietIngepland" class="regel"></div>
+  </div>
+</footer>
+
+<script src="config.js"></script>
+<script>if (/[?&]demo=1/.test(location.search)) document.write('<script src="beamer-demo.js"><\/script>');</script>
+<script src="beamer.js"></script>
+</body>
+</html>
