@@ -413,7 +413,7 @@
       telAanvragen(jaar, per, false);
       return { jaar, kaartJaar: kj, rijen: namen.filter((p) => p.c) };
     }
-    const vorige = kaartVan(jaar - 1), overVan = {};
+    const vorige = kj && jaar - 1 >= kj ? kaartVan(jaar - 1) : { rijen: [] }, overVan = {}; // zonder kaart geen beginstand
     vorige.rijen.forEach((p) => { overVan[p.sl] = p.over; });
     namen.forEach((p) => {
       p.week = (p.c && p.c.week) || 0;
