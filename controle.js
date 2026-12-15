@@ -21,6 +21,8 @@
   const min = (t) => { const m = String(t || '').match(/(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
   const duur = (t) => { const m = String(t || '').match(/(\d+):(\d{2})(?::(\d{2}))?/); return m ? Number(m[1]) * 60 + Number(m[2]) + Number(m[3] || 0) / 60 : 0; };
   const DAGEN = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
+  // Niet in de urencontrole: zzp'ers (Eddie, Martin) en wie er niet meer werkt (Davey, Bob, Bram, Nick; Nathan 15-12).
+  const NIET_TONEN = /^(eddie|martin|davey|bob|bram|nick)$/;
   const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
   const ZAAK = /buitenhuis/i;
   // In Bouwmakers staan ook blokkades als 'verlof' (bijv. "Robbin helpen"). Alleen deze woorden tellen als afwezig.
@@ -140,7 +142,7 @@
     };
     // Iedereen: medewerkers uit de app, collega's van de verlofkaart en wie er in de planning/uren/ritten staat.
     // Behalve de zzp'ers (geen urencontrole en geen verlof).
-    const ZZP = /^(eddie|martin)$/;
+    const ZZP = NIET_TONEN;
     leerDubbel((W.medewerkers || []).map((m) => m.naam).concat((W.contract || []).map((c) => c.wie)));
     const voegMw = (naam, extra) => (ZZP.test(voornaam(naam)) ? null : voeg(naam, extra));
     (W.medewerkers || []).forEach((m) => voegMw(m.naam, { bmId: m.bmId, rol: m.rol, bus: m.bus }));
@@ -449,7 +451,7 @@
     const kj = (V.contract.find((c) => c.jaar) || {}).jaar || 0;
     const per = {}, namen = [];
     // Geen verlofkaart voor de zzp'ers en voor Nathan (eigenaar), op verzoek van Nathan.
-    const voeg = (naam) => { const sl = voornaam(naam); if (!sl || /^(eddie|martin|nathan)$/.test(sl)) return null; if (!per[sl]) { per[sl] = { sl, naam: String(naam).trim(), maand: {}, regels: [] }; namen.push(per[sl]); } return per[sl]; };
+    const voeg = (naam) => { const sl = voornaam(naam); if (!sl || NIET_TONEN.test(sl) || sl === 'nathan') return null; if (!per[sl]) { per[sl] = { sl, naam: String(naam).trim(), maand: {}, regels: [] }; namen.push(per[sl]); } return per[sl]; };
     const bijBm = {};
     leerDubbel(V.medewerkers.map((m) => m.naam).concat(V.contract.map((c) => c.wie)));
     V.medewerkers.forEach((m) => { const p = voeg(m.naam); if (p && m.bmId) { bijBm[m.bmId] = p; p.bmId = m.bmId; } });
@@ -517,7 +519,7 @@
     const namen = [];
     const zie = {};
     V.medewerkers.concat(V.contract.map((c) => ({ naam: c.wie })), (V.teams || []).filter((t) => t.team && t.team !== 'ZZP' && t.team !== 'Inhuur').map((t) => ({ naam: t.wie }))).forEach((m) => {
-      const sl = voornaam(m.naam); if (!sl || zie[sl] || /^(eddie|martin)$/.test(sl)) return; zie[sl] = 1; namen.push(String(m.naam).trim());
+      const sl = voornaam(m.naam); if (!sl || zie[sl] || NIET_TONEN.test(sl)) return; zie[sl] = 1; namen.push(String(m.naam).trim());
     });
     namen.sort((x, y) => x.localeCompare(y));
     h += '<div class="aanvragen ziek"><h3>Ziek gemeld' + (nieuwZiek ? ' <span class="teller">' + nieuwZiek + '</span>' : '') + '</h3>';
