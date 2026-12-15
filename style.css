@@ -301,3 +301,18 @@ body.scgeenscroll { overflow: hidden; }
 .btvoorbeeld { display: grid; gap: 10px; }
 .btvoorbeeld .btblad { display: block; width: 100%; height: auto; background: #fff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
 #schermTekening { max-width: 1400px; }
+
+/* Uren */
+.urweek { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fff; border: 1px solid var(--lijn); border-radius: 14px; padding: 8px 10px; text-align: center; }
+.urweek .stap:disabled { opacity: .35; }
+.urdagen button .ut { display: block; font-size: 12px; font-weight: 700; color: var(--oranje-d); }
+.urdagen button::after { display: none; }
+.urdagen button.actief .ut { color: #fff; }
+.urdagen button.toekomst { opacity: .5; }
+.urkop { font-size: 14px; color: var(--zacht); margin: 16px 0 8px; font-weight: 700; }
+.chips.links { justify-content: flex-start; }
+.urrij.kan { cursor: pointer; }
+.urtip { margin-bottom: 8px; border-style: dashed; }
+.urtijden { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.urtijden label { margin: 0 0 8px; }
+.urtotaal { font-weight: 700; text-align: center; margin: 10px 0 0; }

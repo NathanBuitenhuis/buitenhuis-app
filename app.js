@@ -46,9 +46,9 @@
   }
 
   /* ---------- schermen ---------- */
-  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan', 'Tekening'];
+  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan', 'Tekening', 'Uren'];
   /* Onderste balk = groepen. Werk en Kantoor hebben bovenaan een keuze tussen schermen. */
-  const GROEPEN = { Planning: ['Planning'], Werk: ['Geboekt', 'Opname', 'Keuring', 'Tekening', 'Lijst'], Bus: ['Bus'], Kantoor: ['Scan', 'Voorraad'] };
+  const GROEPEN = { Planning: ['Planning'], Werk: ['Geboekt', 'Opname', 'Keuring', 'Tekening', 'Lijst'], Uren: ['Uren'], Kantoor: ['Scan', 'Voorraad'] };
   const GROEP_VAN = {};
   Object.keys(GROEPEN).forEach((g) => GROEPEN[g].forEach((t) => { GROEP_VAN[t] = g; }));
   const laatsteInGroep = {};
@@ -64,7 +64,7 @@
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
     $('knopTerug').hidden = naam !== 'Wo' && naam !== 'Lijst';
     huidig = naam;
-    $('kopWat').textContent = { Planning: 'Planning', Wo: 'Werkbon', Lijst: 'Klus zoeken', Bus: 'Mijn bus', Beheer: 'Beheer', Login: 'Werkbonnen' }[naam] || GROEP_VAN[naam] || '';
+    $('kopWat').textContent = { Planning: 'Planning', Wo: 'Werkbon', Lijst: 'Klus zoeken', Bus: 'Mijn bus', Uren: 'Uren', Beheer: 'Beheer', Login: 'Werkbonnen' }[naam] || GROEP_VAN[naam] || '';
     const groep = GROEP_VAN[naam];
     if (groep) {
       if (naam !== 'Lijst') laatsteInGroep[groep] = naam;
@@ -83,6 +83,7 @@
     if (naam === 'Beheer' && window.BEHEER) window.BEHEER.open();
     if (naam === 'Scan' && window.SCAN) window.SCAN.open();
     if (naam === 'Tekening' && window.TEKENING) window.TEKENING.open();
+    if (naam === 'Uren' && window.UREN) window.UREN.open();
     window.scrollTo(0, 0);
   }
 

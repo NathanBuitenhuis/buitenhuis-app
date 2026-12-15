@@ -331,6 +331,43 @@
     </div>
   </main>
 
+  <!-- Uren -->
+  <main id="schermUren" class="scherm" hidden>
+    <div id="urWeek" class="urweek"></div>
+    <div id="urDagen" class="dagstrip urdagen" role="tablist"></div>
+    <div id="urDag"></div>
+    <button id="urNieuw" class="hoofdknop">+ Uren toevoegen</button>
+
+    <section id="urForm" class="blok" hidden>
+      <h2 id="urFormKop">Uren toevoegen</h2>
+      <h3 class="urkop">Waar heb je gewerkt?</h3>
+      <div id="urWaar" class="chips links"></div>
+      <div id="urZoekBlok" hidden>
+        <input id="urZoek" class="zoek" type="search" placeholder="Zoek werkorder, klant of park">
+        <div id="urZoekLijst" class="keuzes"></div>
+      </div>
+      <h3 class="urkop">Hoe lang?</h3>
+      <div id="urManier" class="keus2">
+        <button class="keusknop klein" data-umanier="tijd">🕗 Van – tot</button>
+        <button class="keusknop klein" data-umanier="uren">⏱ Aantal uren</button>
+      </div>
+      <div id="urTijdBlok">
+        <div class="urtijden"><label class="klein-label">Van<input id="urVan" type="time" step="900"></label><label class="klein-label">Tot<input id="urTot" type="time" step="900"></label></div>
+        <div class="klein-label">Pauze</div>
+        <div id="urPauze" class="chips links"><button data-upauze="0">Geen</button><button data-upauze="15">15 min</button><button data-upauze="30">30 min</button><button data-upauze="45">45 min</button><button data-upauze="60">1 uur</button></div>
+      </div>
+      <div id="urAantalBlok" hidden>
+        <div class="uren"><button class="stap groot" id="urMin">−</button><div id="urAantal" class="urentekst">1 uur</div><button class="stap groot" id="urPlus">+</button></div>
+        <div class="chips" id="urAantalChips"><button data-u="1">1 uur</button><button data-u="2">2 uur</button><button data-u="4">4 uur</button><button data-u="8">8 uur</button></div>
+      </div>
+      <p id="urTotaal" class="urtotaal"></p>
+      <label class="klein-label">Opmerking (mag leeg)<input id="urOpm" maxlength="300" placeholder="Bijvoorbeeld: materiaal gehaald"></label>
+      <button id="urOpslaan" class="hoofdknop">Opslaan</button>
+      <button id="urAnnuleer" class="tweede">Annuleren</button>
+    </section>
+    <p class="tip">Je uren gaan vanzelf naar je urenstaat in Bouwmakers. Uren van een werkbon staan er al bij; die hoef je niet nog een keer in te vullen.</p>
+  </main>
+
   <!-- Mijn bus -->
   <main id="schermBus" class="scherm" hidden>
     <h1 id="busKop">Mijn bus</h1>
@@ -534,7 +571,7 @@
   <nav id="tabs" class="tabs" hidden>
     <button data-groep="Planning" class="actief"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7Zm-2 8h14v10H5V10Zm2 2v3h3v-3H7Zm5 0v3h3v-3h-3Z"/></svg><span>Planning</span></button>
     <button data-groep="Werk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6a2 2 0 0 1 2 2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2-2Zm0 2v2h6V4H9ZM5 6v14h14V6h-2v2H7V6H5Zm2 5h10v2H7v-2Zm0 4h7v2H7v-2Z"/></svg><span>Werk</span></button>
-    <button data-groep="Bus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h11a1 1 0 0 1 1 1v2h3.4a1 1 0 0 1 .8.4l2.6 3.5a1 1 0 0 1 .2.6V17a1 1 0 0 1-1 1h-1.2a3 3 0 0 1-5.6 0H9.8a3 3 0 0 1-5.6 0H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm12 5v3h4.5l-2.2-3H15ZM7 16a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm10 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg><span>Mijn bus</span></button>
+    <button data-groep="Uren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm1 3v4.6l3.2 3.2-1.4 1.4L11 12.4V7h2Z"/></svg><span>Uren</span></button>
     <button data-groep="Kantoor" id="tabKantoor" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h10a1 1 0 0 1 1 1v5h5a1 1 0 0 1 1 1v11H3V4a1 1 0 0 1 1-1Zm1 2v14h3v-3h4v3h1V5H5Zm10 6v8h4v-8h-4ZM7 7h2v2H7V7Zm4 0h2v2h-2V7Zm-4 4h2v2H7v-2Zm4 0h2v2h-2v-2Z"/></svg><span>Kantoor</span></button>
   </nav>
 
@@ -546,6 +583,7 @@
   <script src="beheer.js"></script>
   <script src="scan.js"></script>
   <script src="bouwtekening.js"></script>
+  <script src="uren.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
