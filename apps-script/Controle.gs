@@ -1,0 +1,278 @@
+/* Controle.gs – urencontrole op de pc (kantoorpagina controle.html).
+ *
+ * Legt per week per medewerker naast elkaar:
+ *   - geschreven uren: tabblad Uren (tab Uren in de app) + tabblad Werkbonnen
+ *   - planning: tabblad Planning (met aanpassingen uit Beheer, via planningRijen_)
+ *   - verlof: tabblad Verlof (komt uit de Bouwmakers-planning via sync/bouwmakers-sync.js)
+ *   - ritten van de bussen: tabblad Ritten (komt uit TraxGo via sync/traxgo-sync.js)
+ *   - contracturen en verlofkaart: tabblad Contracturen (inlezen op de pagina)
+ *   - akkoord per medewerker per week: tabblad Urencontrole
+ * De controles zelf rekent de pagina uit, zodat de regels makkelijk aan te passen zijn.
+ *
+ * Alleen voor controleurs (scripteigenschap CONTROLEURS, standaard Nathan, Erik-Jan, Marie-Claire).
+ * Zij loggen in met hun eigen naam + pincode uit het tabblad Medewerkers.
+ *
+ * PLAATSEN (eenmalig):
+ * 1. Apps Script > + > Script > naam "Controle" > deze hele tekst erin plakken.
+ * 2. In Code.gs, in function verwerk_(req), als EERSTE regels:
+ *      var cs = controleSyncActie_(req); if (cs) return cs;
+ *      if (String(req.actie || '').indexOf('controle') === 0) return controleActie_(req);
+ * 3. Opslaan > Implementeren > Implementaties beheren > potlood > Nieuwe versie (zelfde /exec-URL).
+ * Gebruikt hulpfuncties uit Beheer.gs (beheerTabel_, beheerMwBlad_, ...) en Uren.gs (urenIso_, urenTijd_, ...).
+ */
+
+var CONTROLE_STANDAARD = ['Nathan Buitenhuis', 'Erik-Jan', 'Marie-Claire'];
+var CT = {
+  ritten: { naam: 'Ritten', kop: ['Datum', 'Voertuig', 'Medewerker', 'Kenteken', 'Start', 'Eind', 'Van', 'Naar', 'Km', 'Rijtijd', 'Stilstaan', 'Bijgewerkt'] },
+  verlof: { naam: 'Verlof', kop: ['Datum', 'Medewerker ID', 'Medewerker', 'Soort', 'Start', 'Eind', 'Bijgewerkt'] },
+  akkoord: { naam: 'Urencontrole', kop: ['Week', 'Medewerker', 'Status', 'Opmerking', 'Door', 'Tijd'] },
+  contract: { naam: 'Contracturen', kop: ['Medewerker', 'Uren per week', 'jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec', 'Bijgewerkt'] },
+};
+
+/* ---------- sync (iMac) ---------- */
+function controleSyncActie_(req) {
+  if (!req || !req.sync || ['controleVerlof', 'controleRitten'].indexOf(req.actie) < 0) return null;
+  var goed = PropertiesService.getScriptProperties().getProperty('SYNC_SLEUTEL');
+  if (!goed || req.sync !== goed) { Utilities.sleep(1000); return { ok: false, fout: 'Geen toegang.' }; }
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+    var van = String(req.van || ''), tot = String(req.tot || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(van) || !/^\d{4}-\d{2}-\d{2}$/.test(tot)) return { ok: false, fout: 'van/tot ontbreekt' };
+    var nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm');
+    if (req.actie === 'controleVerlof') {
+      var v = (req.rijen || []).map(function (r) { return [r.datum, r.mwId, r.wie, r.soort, r.start, r.eind, nu]; });
+      return controleVervang_(CT.verlof, van, tot, null, v);
+    }
+    // Ritten: alleen de voertuigen die meegestuurd zijn vervangen (een voertuig dat even niet lukte blijft staan)
+    var voertuigen = {};
+    (req.voertuigen || []).forEach(function (x) { voertuigen[String(x)] = true; });
+    var r = (req.rijen || []).map(function (x) {
+      return [x.datum, x.voertuig, x.wie, x.kenteken, x.start, x.eind, x.van, x.naar, x.km, x.rijtijd, x.stil, nu];
+    });
+    return controleVervang_(CT.ritten, van, tot, voertuigen, r);
+  } catch (e) {
+    console.error('Controle-sync fout: ' + (e && e.stack || e));
+    return { ok: false, fout: String(e && e.message || e) };
+  } finally { try { lock.releaseLock(); } catch (x) { /* niets */ } }
+}
+
+// Haalt alle rijen met datum van..tot weg (bij ritten: alleen van de meegestuurde voertuigen) en zet de nieuwe erin.
+function controleVervang_(def, van, tot, voertuigen, nieuw) {
+  var sh = controleTab_(def), n = sh.getLastRow(), oud = [];
+  if (n > 1) oud = sh.getRange(2, 1, n - 1, def.kop.length).getDisplayValues();
+  var houd = oud.filter(function (r) {
+    var d = String(r[0]);
+    if (d < van || d > tot) return true;
+    return voertuigen ? !voertuigen[String(r[1])] : false;
+  });
+  var alles = houd.concat(nieuw.map(function (r) { return r.map(function (x) { return controleVeilig_(x == null ? '' : String(x)); }); }));
+  alles.sort(function (a, b) { return (a[0] + a[4]) < (b[0] + b[4]) ? -1 : 1; });
+  if (n > 1) sh.getRange(2, 1, n - 1, def.kop.length).clearContent();
+  if (alles.length) {
+    var rng = sh.getRange(2, 1, alles.length, def.kop.length);
+    rng.setNumberFormat('@');
+    rng.setValues(alles);
+  }
+  return { ok: true, aantal: nieuw.length };
+}
+
+/* ---------- pagina (controleurs) ---------- */
+function controleActie_(req) {
+  var a = String(req && req.actie || '');
+  try {
+    if (a === 'controleLogin') return controleLogin_(req);
+    var wie = controleWie_(req.controleSleutel);
+    if (!wie) return { ok: false, controleOpnieuw: true, fout: 'Log opnieuw in.' };
+    if (a === 'controleWeek') return controleWeek_(String(req.van || ''));
+    if (a === 'controleAkkoord') return controleAkkoord_(req, wie);
+    if (a === 'controleContract') return controleContract_(req.regels || []);
+    return { ok: false, fout: 'Onbekende actie' };
+  } catch (e) {
+    console.error('Controle fout: ' + (e && e.stack || e));
+    return { ok: false, fout: 'Fout op de server: ' + (e && e.message || e) };
+  }
+}
+
+function controleLijst_() {
+  var p = PropertiesService.getScriptProperties().getProperty('CONTROLEURS');
+  return p ? p.split(',').map(function (x) { return x.trim(); }).filter(String) : CONTROLE_STANDAARD;
+}
+function controleMag_(naam) {
+  var n = beheerNorm_(naam);
+  return !!n && controleLijst_().some(function (b) { return beheerNorm_(b) === n || beheerNorm_(b.split(' ')[0]) === n; });
+}
+
+function controleLogin_(req) {
+  var naam = String(req.naam || '').trim(), pin = String(req.pin || '').trim();
+  var cache = CacheService.getScriptCache(), slotKey = 'controleslot_' + beheerNorm_(naam);
+  var fouten = Number(cache.get(slotKey) || 0);
+  if (fouten >= 5) return { ok: false, fout: 'Te vaak fout. Probeer het over 15 minuten opnieuw.' };
+  var fout = function () { cache.put(slotKey, String(fouten + 1), 900); return { ok: false, fout: 'Naam of pincode klopt niet, of je mag de urencontrole niet zien.' }; };
+  if (!naam || !pin || !controleMag_(naam)) return fout();
+  var t = beheerTabel_(beheerMwBlad_());
+  var ni = beheerKolom_(t.kop, BEHEER_NAAM_KOLOM), pi = beheerKolom_(t.kop, BEHEER_PIN_KOLOM);
+  if (ni < 0 || pi < 0) return { ok: false, fout: 'Kolom naam of pincode niet gevonden.' };
+  var rij = t.rijen.filter(function (r) { return beheerNorm_(r[ni]) === beheerNorm_(naam) || beheerNorm_(String(r[ni]).split(' ')[0]) === beheerNorm_(naam); })[0];
+  if (!rij) return fout();
+  var opgeslagen = String(rij[pi]).trim();
+  if (opgeslagen !== pin && !(/^\d+$/.test(pin) && /^\d+$/.test(opgeslagen) && Number(opgeslagen) === Number(pin))) return fout();
+  cache.remove(slotKey);
+  var sleutel = Utilities.getUuid() + Utilities.getUuid();
+  cache.put('controle_' + sleutel, String(rij[ni]), 21600); // 6 uur
+  return { ok: true, controleSleutel: sleutel, naam: String(rij[ni]) };
+}
+function controleWie_(sleutel) {
+  if (!sleutel || String(sleutel).length < 40) return null;
+  return CacheService.getScriptCache().get('controle_' + sleutel);
+}
+
+// Alles van één week (maandag 'van' t/m zondag) voor alle medewerkers.
+function controleWeek_(van) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(van)) van = urenMaandag_(urenVandaag_());
+  var dagen = [];
+  for (var i = 0; i < 7; i++) dagen.push(urenPlusDagen_(van, i));
+  var inWeek = function (d) { return dagen.indexOf(d) >= 0; };
+
+  var mwT = beheerTabel_(beheerMwBlad_());
+  var mk = function (n) { return beheerKolom_(mwT.kop, n); };
+  var mni = mk(BEHEER_NAAM_KOLOM), mbi = mk(['bus']), mri = mk(['rol']), mii = mk(['bouwmakers id']);
+  var medewerkers = mwT.rijen.filter(function (r) { return String(r[mni]).trim(); }).map(function (r) {
+    return { naam: String(r[mni]).trim(), bus: mbi >= 0 ? String(r[mbi]) : '', rol: mri >= 0 ? String(r[mri]) : '', bmId: mii >= 0 ? String(r[mii]) : '' };
+  });
+
+  // Uren-tab
+  var uren = [], ush = urenTab_(), un = ush.getLastRow();
+  if (un > 1) ush.getRange(2, 1, un - 1, UREN_KOP.length).getValues().forEach(function (r) {
+    var d = urenIso_(r[UR.datum]);
+    if (!r[UR.id] || r[UR.status] === 'weg' || !inWeek(d)) return;
+    uren.push({ id: String(r[UR.id]), wie: String(r[UR.wie]), datum: d, van: urenTijd_(r[UR.van]), tot: urenTijd_(r[UR.tot]), pauze: Number(r[UR.pauze]) || 0,
+      uren: Number(r[UR.uren]) || 0, nr: String(r[UR.wo]), klant: String(r[UR.klant]), soort: String(r[UR.soort]), opm: String(r[UR.opm]), status: String(r[UR.status]) });
+  });
+
+  // Werkbonnen
+  var werkbonnen = [], wb = urenTabel_('Werkbonnen');
+  if (wb) {
+    var k = function (n) { return urenKol_(wb.kop, n); };
+    var w = { id: k(['werkbon', 'id']), wie: k(['medewerker']), datum: k(['datum']), begin: k(['begin']), eind: k(['eind']), pauze: k(['pauze (min)', 'pauze']),
+      uren: k(['uren']), nr: k(['werkorder']), klant: k(['klant']), adres: k(['adres']), status: k(['status']) };
+    wb.rijen.forEach(function (r) {
+      var d = urenIso_(r[w.datum]);
+      if (!inWeek(d)) return;
+      if (w.status >= 0 && /geannuleerd|verwijderd|weg/i.test(String(r[w.status]))) return;
+      werkbonnen.push({ id: String(r[w.id]), wie: String(r[w.wie]), datum: d, begin: w.begin >= 0 ? urenTijd_(r[w.begin]) : '', eind: w.eind >= 0 ? urenTijd_(r[w.eind]) : '',
+        pauze: w.pauze >= 0 ? Number(r[w.pauze]) || 0 : 0, uren: Number(String(r[w.uren]).replace(',', '.')) || 0,
+        nr: w.nr >= 0 ? String(r[w.nr]) : '', klant: w.klant >= 0 ? String(r[w.klant]) : '', adres: w.adres >= 0 ? String(r[w.adres]) : '' });
+    });
+  }
+
+  // Planning (met Beheer-aanpassingen)
+  var planning = [];
+  (typeof planningRijen_ === 'function' ? planningRijen_() : []).forEach(function (o) {
+    var d = urenIso_(o.Datum);
+    if (!inWeek(d)) return;
+    planning.push({ datum: d, start: urenTijd_(o.Start), eind: urenTijd_(o.Eind), wie: String(o.Medewerker || ''), mwId: String(o['Medewerker ID'] || ''),
+      nr: String(o.Werkorder || ''), klant: String(o.Klant || ''), adres: String(o.Adres || ''), oms: String(o.Omschrijving || '').slice(0, 160) });
+  });
+
+  var maand = van.slice(0, 7);
+  var verlofMaand = {};
+  var verlof = controleLees_(CT.verlof).filter(function (r) {
+    if (String(r.Datum).slice(0, 7) === maand || String(r.Datum).slice(0, 7) === dagen[6].slice(0, 7)) {
+      var sl = String(r.Datum).slice(0, 7) + '|' + String(r['Medewerker ID']);
+      verlofMaand[sl] = (verlofMaand[sl] || 0) + controleVerlofUren_(r.Start, r.Eind);
+    }
+    return inWeek(String(r.Datum));
+  }).map(function (r) { return { datum: String(r.Datum), mwId: String(r['Medewerker ID']), wie: String(r.Medewerker), soort: String(r.Soort), start: String(r.Start), eind: String(r.Eind) }; });
+
+  var rittenAlle = controleLees_(CT.ritten);
+  var rittenTot = rittenAlle.reduce(function (m, r) { return String(r.Bijgewerkt) > m ? String(r.Bijgewerkt) : m; }, '');
+  var ritten = rittenAlle.filter(function (r) { return inWeek(String(r.Datum)); }).map(function (r) {
+    return { datum: String(r.Datum), voertuig: String(r.Voertuig), wie: String(r.Medewerker), kenteken: String(r.Kenteken), start: String(r.Start), eind: String(r.Eind),
+      van: String(r.Van), naar: String(r.Naar), km: Number(r.Km) || 0, rijtijd: String(r.Rijtijd), stil: String(r.Stilstaan) };
+  });
+
+  var akkoord = controleLees_(CT.akkoord).filter(function (r) { return String(r.Week) === van; })
+    .map(function (r) { return { wie: String(r.Medewerker), status: String(r.Status), opm: String(r.Opmerking), door: String(r.Door), tijd: String(r.Tijd) }; });
+
+  var contract = controleLees_(CT.contract).map(function (r) {
+    var m = {};
+    ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'].forEach(function (x, i) { m[i + 1] = Number(String(r[x]).replace(',', '.')) || 0; });
+    return { wie: String(r.Medewerker), week: Number(String(r['Uren per week']).replace(',', '.')) || 0, maand: m, bijgewerkt: String(r.Bijgewerkt) };
+  });
+
+  return { ok: true, van: van, dagen: dagen, vandaag: urenVandaag_(), medewerkers: medewerkers, uren: uren, werkbonnen: werkbonnen, planning: planning,
+    verlof: verlof, verlofMaand: verlofMaand, ritten: ritten, rittenBijgewerkt: rittenTot, akkoord: akkoord, contract: contract };
+}
+
+function controleVerlofUren_(start, eind) {
+  var a = String(start || '').match(/(\d{1,2}):(\d{2})/), b = String(eind || '').match(/(\d{1,2}):(\d{2})/);
+  if (!a || !b) return 8;
+  var min = (Number(b[1]) * 60 + Number(b[2])) - (Number(a[1]) * 60 + Number(a[2]));
+  if (min >= 6 * 60) min -= 60; // pauze
+  return Math.max(0, Math.round(min / 15) / 4);
+}
+
+function controleAkkoord_(req, door) {
+  var week = String(req.week || ''), wie = String(req.wie || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(week) || !wie) return { ok: false, fout: 'Week of medewerker ontbreekt.' };
+  var status = ['akkoord', 'vraag', ''].indexOf(String(req.status)) >= 0 ? String(req.status) : '';
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = controleTab_(CT.akkoord), n = sh.getLastRow();
+    var w = n > 1 ? sh.getRange(2, 1, n - 1, CT.akkoord.kop.length).getDisplayValues() : [];
+    var nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm');
+    var rij = [week, wie, status, controleVeilig_(String(req.opm || '').slice(0, 500)), door, nu];
+    var plek = n + 1;
+    for (var i = 0; i < w.length; i++) {
+      if (w[i][0] === week && beheerNorm_(w[i][1]) === beheerNorm_(wie)) { plek = i + 2; break; }
+    }
+    var rng = sh.getRange(plek, 1, 1, rij.length);
+    rng.setNumberFormat('@'); // als tekst: geen formules, geen datums
+    rng.setValues([rij]);
+    return { ok: true };
+  } finally { lock.releaseLock(); }
+}
+
+// Contracturen en verlof per maand (uit de verlofkaart, ingelezen op de pagina).
+function controleContract_(regels) {
+  var nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm');
+  var sh = controleTab_(CT.contract), n = sh.getLastRow();
+  var rijen = regels.filter(function (r) { return r && String(r.wie || '').trim(); }).map(function (r) {
+    var m = r.maand || {};
+    return [controleVeilig_(String(r.wie).trim()), Number(r.week) || 0].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (i) { return Number(m[i]) || 0; })).concat([nu]);
+  });
+  if (!rijen.length) return { ok: false, fout: 'Geen regels gevonden.' };
+  if (n > 1) sh.getRange(2, 1, n - 1, CT.contract.kop.length).clearContent();
+  sh.getRange(2, 1, rijen.length, CT.contract.kop.length).setValues(rijen);
+  return { ok: true, aantal: rijen.length };
+}
+
+/* ---------- hulp ---------- */
+// Tekst die met = + @ begint nooit als formule laten uitvoeren.
+function controleVeilig_(s) { return String(s).replace(/^[=+@]+/, ''); }
+function controleTab_(def) {
+  var ss = urenSs_(), sh = ss.getSheetByName(def.naam);
+  if (!sh) {
+    sh = ss.insertSheet(def.naam);
+    sh.appendRow(def.kop);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, def.kop.length).setFontWeight('bold');
+  }
+  return sh;
+}
+function controleLees_(def) {
+  var ss = urenSs_(), sh = ss.getSheetByName(def.naam);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var w = sh.getDataRange().getDisplayValues(), kop = w[0];
+  return w.slice(1).map(function (r) { var o = {}; kop.forEach(function (k, i) { o[k] = r[i]; }); return o; });
+}
+
+/* Proef vanuit de editor: logt hoeveel er van deze week gevonden wordt. */
+function testControle() {
+  var r = controleWeek_('');
+  console.log('Week ' + r.van + ': ' + r.medewerkers.length + ' medewerkers, ' + r.uren.length + ' urenregels, ' + r.werkbonnen.length + ' werkbonnen, ' +
+    r.planning.length + ' planning, ' + r.verlof.length + ' verlof, ' + r.ritten.length + ' ritten, ' + r.contract.length + ' contracten');
+  console.log('Controleurs: ' + controleLijst_().join(', '));
+}

@@ -84,6 +84,25 @@ window.BuitenhuisSync = (function () {
     }).sort((a, b) => (a.datum + a.start).localeCompare(b.datum + b.start));
   }
 
+  // Verlof uit de resource planning (element_type 'leave_request'), voor de urencontrole op de pc.
+  // Zes weken terug t/m vier weken vooruit; de app vervangt alles in die periode.
+  async function verlof() {
+    const van = new Date(); van.setDate(van.getDate() - 42);
+    const tot = new Date(); tot.setDate(tot.getDate() + 28);
+    const [r, mw] = await Promise.all([
+      $.ajax({ url: '/resources/get_schedule_data', type: 'post', dataType: 'json', data: { start_date: dag(van), end_date: dag(tot), only_if_needs_update: 0 } }),
+      grid('employees_index'),
+    ]);
+    const naam = {};
+    mw.forEach((m) => { naam[String(m.employee_id)] = String(m.employee_firstname || '').trim(); });
+    const iso = (d) => dag(d).replace(/_/g, '-');
+    const rijen = (r.employees || []).filter((e) => e.element_type === 'leave_request' && e.start).map((e) => {
+      const mwId = String(e.resource || '').replace('employee-', '');
+      return { datum: e.start.slice(0, 10), start: e.start.slice(11, 16), eind: String(e.end || '').slice(11, 16), mwId: mwId, wie: naam[mwId] || '', soort: String(e.title || e.description || 'Verlof').trim().slice(0, 60) };
+    });
+    return { van: iso(van), tot: iso(tot), rijen: rijen };
+  }
+
   // Assortiment: alles wat het afgelopen anderhalf jaar op werkorders is geboekt + artikelen "Toon in app"
   // + eigen IT/RT/VT-codes. Zo blijft de lijst klein genoeg voor de AI.
   async function artikelen(geboekteIds) {
@@ -363,6 +382,13 @@ window.BuitenhuisSync = (function () {
     await naarApp(cfg, { actie: 'planning', rijen: plan });
     log.push(plan.length + ' planningsregels naar de app');
 
+    // 1c. verlof voor de urencontrole (faalt stil als Controle.gs nog niet live staat)
+    try {
+      const v = await verlof();
+      await naarApp(cfg, Object.assign({ actie: 'controleVerlof' }, v));
+      log.push(v.rijen.length + ' verlofregels naar de app');
+    } catch (e) { log.push('Verlof: ' + e.message); }
+
     // 2. artikelen (geboekte ids komen uit cfg.geboekteIds, verzameld uit de voorraadboekingen)
     if (cfg.artikelen !== false) {
       const arts = await artikelen(cfg.geboekteIds);
@@ -401,5 +427,5 @@ window.BuitenhuisSync = (function () {
     return log;
   }
 
-  return { run, werkorders, planning, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
+  return { run, werkorders, planning, verlof, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
 })();
