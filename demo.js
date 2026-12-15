@@ -216,6 +216,16 @@
       s.status = weg ? 'verwijderd' : 'nieuw';
       return { ok: true, melding: weg ? 'Scan verwijderd, gaat niet naar Bouwmakers' : 'Scan teruggezet', scan: s };
     }
+    if (req.actie === 'scanOpnieuwUitlezen') {
+      const s = scans.find((x) => x.id === req.id);
+      if (!s) return { ok: false, fout: 'Scan niet gevonden' };
+      if (s.status !== 'nieuw') return { ok: false, fout: 'Deze scan staat al in Bouwmakers; opnieuw uitlezen kan niet meer.' };
+      await wacht(1200);
+      const w = WO[0];
+      Object.assign(s, { werkorderId: s.werkorderId || w.id, werkorderNr: s.werkorderNr || w.nr, klant: s.klant || w.klant, opmerking: 'opnieuw uitgelezen door ' + m.naam,
+        uitgelezen: { werkorderNr: w.nr, klant: w.klant, adres: w.adres, omschrijving: 'Vloer vervangen, 2,40" plaat (testversie).', materiaal: [{ oms: 'Underlayment 2,40 x 0,60', aantal: 6, eenheid: 'st' }], uren: 8, personen: 2, km: null, navragen: [] } });
+      return { ok: true, melding: 'Opnieuw uitgelezen, werkorder ' + s.werkorderNr, scan: s };
+    }
     if (req.actie === 'scanAanpassen') {
       const s = scans.find((x) => x.id === req.id);
       if (!s) return { ok: false, fout: 'Scan niet gevonden' };

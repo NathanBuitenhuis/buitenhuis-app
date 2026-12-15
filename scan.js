@@ -18,6 +18,7 @@
   let lijst = null;           // gescande opnames van de server
   let open_ = {};             // welke scans staan open om na te kijken
   let zeker_ = {};            // eerste tik op "verwijderen" gehad
+  let bezig_ = {};            // scan wordt opnieuw uitgelezen
   let bezig = false;
 
   /* ---------- concept bewaren in IndexedDB (localStorage is te klein voor foto's) ---------- */
@@ -438,6 +439,7 @@
         (s.opmerking ? '<div class="klein scopm">' + esc(s.opmerking) + '</div>' : '') + '</div>' +
         '<span class="status ' + st[1] + '">' + esc(st[0]) + '</span>' +
         (s.pdf ? '<button class="status geboekt pdfknop" data-pdf="scan" data-id="' + esc(s.id) + '">PDF</button>' : '') + '</div>' +
+        (s.status === 'nieuw' && !open_[s.id] && /Uitlezen lukte niet/.test(s.opmerking || '') ? '<button class="tekstknop scnakijk" data-opnieuw="' + esc(s.id) + '">' + (bezig_[s.id] ? 'Bezig met uitlezen… (kan een minuut duren)' : 'Opnieuw uitlezen') + '</button>' : '') +
         (s.status === 'nieuw' ? '<button class="tekstknop scnakijk" data-nakijk="' + esc(s.id) + '">' + (open_[s.id] ? 'Dichtklappen' : 'Nakijken / aanpassen') + '</button>' : '') +
         (s.status === 'verwijderd' ? '<button class="tekstknop" data-terug="' + esc(s.id) + '">Terugzetten</button>' : '') +
         (open_[s.id] && s.status === 'nieuw' ? nakijkForm(s) : '') + '</div>';
@@ -456,6 +458,7 @@
       '<label>Km<input data-v="km" inputmode="decimal" value="' + esc(u.km == null ? '' : u.km) + '"></label></div>' +
       '<label>Navragen <span class="zacht">(één per regel)</span><textarea data-v="navragen" rows="3">' + esc((u.navragen || []).join('\n')) + '</textarea></label>' +
       '<button class="hoofdknop" data-scanopslaan="' + id + '">Wijzigingen opslaan</button>' +
+      '<button class="tekstknop" data-opnieuw="' + id + '">' + (bezig_[s.id] ? 'Bezig met uitlezen… (kan een minuut duren)' : 'Opnieuw uitlezen (AI leest alle pagina\'s nog een keer)') + '</button>' +
       '<button class="tekstknop scverwijder" data-scanweg="' + id + '">' + (zeker_[s.id] ? 'Zeker weten? Tik nog een keer om te verwijderen' : 'Scan verwijderen (gaat dan niet naar Bouwmakers)') + '</button></div>';
   }
   function matRij(id, m, i) {
@@ -491,6 +494,18 @@
       if (!zeker_[id]) { zeker_[id] = true; tekenLijst(); setTimeout(() => { if (zeker_[id]) { zeker_[id] = false; tekenLijst(); } }, 5000); return; }
       zeker_[id] = false;
       return statusWijzig('scanVerwijderen', id);
+    }
+    const on = e.target.closest('[data-opnieuw]');
+    if (on) {
+      const id = on.dataset.opnieuw;
+      if (bezig_[id]) return;
+      bezig_[id] = true; tekenLijst();
+      const r = await BH().api(BH().metSleutel({ actie: 'scanOpnieuwUitlezen', id }));
+      bezig_[id] = false;
+      if (!r || !r.ok) { tekenLijst(); BH().toast(serverFout(r)); return; }
+      if (r.scan) lijst = lijst.map((x) => x.id === r.scan.id ? r.scan : x);
+      tekenLijst(); BH().toast(r.melding || 'Opnieuw uitgelezen');
+      return;
     }
     const tz = e.target.closest('[data-terug]');
     if (tz) return statusWijzig('scanTerugzetten', tz.dataset.terug);

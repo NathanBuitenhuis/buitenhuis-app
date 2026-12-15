@@ -34,7 +34,7 @@ var SC = { id: 0, tijd: 1, wie: 2, woId: 3, wo: 4, klant: 5, notitie: 6, pag: 7,
 function scanActie_(req, wie) {
   if (!req) return null;
   var a = req.actie;
-  if (['scan', 'scans', 'scanAanpassen', 'scanVerwijderen', 'scanTerugzetten', 'syncNu', 'syncStatus', 'navragenDoc'].indexOf(a) < 0 && !(a === 'pdf' && req.soort === 'scan')) return null;
+  if (['scan', 'scans', 'scanAanpassen', 'scanVerwijderen', 'scanTerugzetten', 'syncNu', 'syncStatus', 'navragenDoc', 'scanOpnieuwUitlezen'].indexOf(a) < 0 && !(a === 'pdf' && req.soort === 'scan')) return null;
   if (wie && typeof wie === 'object') wie = wie.naam || wie.name || '';
   wie = String(wie || '');
   if (!scanIsKantoor_(wie)) return { ok: false, fout: 'Scannen is alleen voor kantoor.' };
@@ -44,6 +44,7 @@ function scanActie_(req, wie) {
     if (a === 'scanAanpassen') return scanAanpassen_(req, wie);
     if (a === 'scanVerwijderen') return scanVerwijder_(req, wie, true);
     if (a === 'scanTerugzetten') return scanVerwijder_(req, wie, false);
+    if (a === 'scanOpnieuwUitlezen') return scanOpnieuwUitlezen_(req, wie);
     if (a === 'syncNu') return syncNuVragen_(wie);
     if (a === 'syncStatus') return { ok: true, sync: syncStatus_() };
     if (a === 'navragenDoc') return { ok: true, url: navragenDoc_() };
@@ -127,13 +128,45 @@ function scanAfronden_(id, map, req, wie) {
   return { ok: true, melding: 'Scan ontvangen', scan: scanAlsObject_(rij) };
 }
 
-/* ---------- Claude leest het papier uit ---------- */
+/* ---------- Claude leest het papier uit ----------
+ * Claude antwoordt via een vast "formulier" (tool use met input_schema). De API geeft dan zelf
+ * nette JSON terug, dus een aanhalingsteken in een maat (2,40") of een lang antwoord kan de
+ * uitkomst niet meer breken. Alle pagina's gaan mee. Lukt het niet, dan één keer opnieuw.
+ */
+var SCAN_MAX_FOTOS = 40;
+var SCAN_TOOL = {
+  name: 'opname_vastleggen',
+  description: 'Leg vast wat er op de gescande papieren opname staat.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      werkorderNr: { type: 'string', description: 'W- plus de cijfers zoals geprint, bijv. W-03529. Leeg als je het niet ziet.' },
+      klant: { type: 'string' },
+      adres: { type: 'string' },
+      omschrijving: { type: 'string', description: 'De werkzaamheden in korte, nette Nederlandse zinnen voor een offerte.' },
+      materiaal: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { oms: { type: 'string' }, aantal: { type: ['number', 'null'] }, eenheid: { type: 'string', description: 'st, m, m2, set, ...' } },
+          required: ['oms']
+        }
+      },
+      uren: { type: ['number', 'null'], description: 'Totaal aantal uren (halve dag = 4, dag = 8).' },
+      personen: { type: ['number', 'null'], description: 'Aantal man.' },
+      km: { type: ['number', 'null'], description: 'Alleen als het er staat.' },
+      navragen: { type: 'array', items: { type: 'string' }, description: 'Wat onleesbaar, onduidelijk of ontbrekend is, kort per punt.' }
+    },
+    required: ['werkorderNr', 'klant', 'omschrijving', 'materiaal', 'navragen']
+  }
+};
 function scanUitlezen_(fotos, pdfs) {
   var p = PropertiesService.getScriptProperties();
   var sleutel = p.getProperty('ANTHROPIC_API_KEY');
   if (!sleutel) throw new Error('ANTHROPIC_API_KEY ontbreekt in Scripteigenschappen');
-  var inhoud = [];
-  fotos.slice(0, 10).forEach(function (f) {
+  var inhoud = [], n = fotos.length;
+  fotos.slice(0, SCAN_MAX_FOTOS).forEach(function (f, i) {
+    if (n > 1) inhoud.push({ type: 'text', text: 'Pagina ' + (i + 1) + ' van ' + n + ':' });
     inhoud.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Utilities.base64Encode(f.getBlob().getBytes()) } });
   });
   pdfs.slice(0, 2).forEach(function (f) {
@@ -141,23 +174,40 @@ function scanUitlezen_(fotos, pdfs) {
   });
   inhoud.push({ type: 'text', text:
     'Dit is een gescande papieren opname van Buitenhuis Recreatie Techniek (installatiebedrijf voor stacaravans, chalets en recreatieparken). ' +
-    'Het is een geprinte werkorder met W-nummer, klant en adres. De monteur heeft er met de hand op geschreven wat er moet gebeuren, welk materiaal nodig is en hoeveel uur het kost.\n' +
-    'Lees alles zorgvuldig, ook het handschrift. Geef ALLEEN JSON terug, zonder uitleg, precies in deze vorm:\n' +
-    '{"werkorderNr":"W-03529","klant":"","adres":"","omschrijving":"","materiaal":[{"oms":"","aantal":1,"eenheid":"st"}],"uren":null,"personen":null,"km":null,"navragen":[]}\n' +
-    'Regels: werkorderNr altijd als W- plus de cijfers zoals geprint (leeg als je het niet ziet). omschrijving = de werkzaamheden in korte, nette Nederlandse zinnen voor een offerte. ' +
-    'materiaal = elk artikel apart met aantal en eenheid (st, m, set, ...). uren = totaal aantal uren als getal (halve dag = 4, dag = 8). personen = aantal man. km alleen als het er staat. ' +
-    'navragen = wat onleesbaar of onduidelijk is of ontbreekt (bijv. maat, merk, aantal), kort per punt. Verzin niets: wat je niet kunt lezen zet je bij navragen.' });
+    'Het is een geprinte werkorder met W-nummer, klant en adres. De monteur heeft er met de hand op geschreven wat er moet gebeuren, welk materiaal nodig is en hoeveel uur het kost. ' +
+    (n > 1 ? 'Alle ' + n + ' pagina\'s horen bij dezelfde opname: neem alles van alle pagina\'s mee in één antwoord. ' : '') + '\n' +
+    'Lees alles zorgvuldig, ook het handschrift, en vul het formulier opname_vastleggen in. ' +
+    'materiaal = elk artikel apart met aantal en eenheid. Verzin niets: wat je niet kunt lezen zet je bij navragen.' });
+  var body = JSON.stringify({
+    model: p.getProperty('SCAN_MODEL') || (typeof AI_MODEL !== 'undefined' ? AI_MODEL : SCAN_MODEL_STANDAARD),
+    max_tokens: 8000,
+    tools: [SCAN_TOOL],
+    tool_choice: { type: 'tool', name: SCAN_TOOL.name },
+    messages: [{ role: 'user', content: inhoud }]
+  });
+  var fout = null;
+  for (var poging = 1; poging <= 2; poging++) {
+    try { return scanNetjes_(scanVraagAi_(sleutel, body)); } catch (e) { fout = e; console.warn('Uitlezen poging ' + poging + ': ' + (e && e.message || e)); }
+    if (/AI gaf fout 4(00|01|03|04|13)/.test(String(fout && fout.message))) break; // opnieuw helpt niet
+    Utilities.sleep(2000);
+  }
+  throw fout;
+}
+function scanVraagAi_(sleutel, body) {
   var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    headers: { 'x-api-key': sleutel, 'anthropic-version': '2023-06-01' },
-    payload: JSON.stringify({ model: p.getProperty('SCAN_MODEL') || (typeof AI_MODEL !== 'undefined' ? AI_MODEL : SCAN_MODEL_STANDAARD), max_tokens: 3000, messages: [{ role: 'user', content: inhoud }] })
+    headers: { 'x-api-key': sleutel, 'anthropic-version': '2023-06-01' }, payload: body
   });
-  var code = res.getResponseCode(), body = res.getContentText();
-  if (code !== 200) throw new Error('AI gaf fout ' + code + ': ' + body.slice(0, 200));
-  var tekst = (JSON.parse(body).content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join('');
-  var m = tekst.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('AI gaf geen JSON terug');
-  return scanNetjes_(JSON.parse(m[0]));
+  var code = res.getResponseCode(), tekst = res.getContentText();
+  if (code !== 200) throw new Error('AI gaf fout ' + code + ': ' + tekst.slice(0, 200));
+  var antw = JSON.parse(tekst);
+  if (antw.stop_reason === 'max_tokens') throw new Error('antwoord van de AI was te lang en is afgebroken');
+  var blok = (antw.content || []).filter(function (c) { return c.type === 'tool_use' && c.input; })[0];
+  if (blok) return blok.input;
+  // terugval: oud antwoord als tekst met JSON
+  var m = (antw.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join('').match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('AI gaf geen gegevens terug');
+  return JSON.parse(m[0]);
 }
 function scanNetjes_(u) {
   u = u || {};
@@ -207,6 +257,42 @@ function scanAanpassen_(req, wie) {
   sh.getRange(gev.rij, 1, 1, w.length).setValues([w]);
   navragenDocStil_();
   return { ok: true, melding: wo ? 'Opgeslagen, gekoppeld aan ' + wo.nr : 'Opgeslagen, maar het W-nummer is niet gevonden', scan: scanAlsObject_(w) };
+}
+
+/* ---------- opnieuw uitlezen (kantoor) ----------
+ * Leest de pagina's in de Drive-map van een bestaande scan opnieuw uit, bijvoorbeeld als het
+ * uitlezen eerst mislukte. Alleen zolang de scan nog niet in Bouwmakers staat (status 'nieuw').
+ * Een werkorder die kantoor al gekoppeld heeft blijft staan.
+ */
+function scanOpnieuwUitlezen_(req, wie) {
+  var sh = scanTab_(), gev = scanRij_(sh, req.id);
+  if (!gev) return { ok: false, fout: 'Scan niet gevonden' };
+  var w = gev.waarden;
+  if (w[SC.status] !== 'nieuw') return { ok: false, fout: 'Deze scan staat al in Bouwmakers; opnieuw uitlezen kan niet meer.' };
+  var map;
+  try { map = w[SC.map] ? DriveApp.getFolderById(w[SC.map]) : scanSubmap_(String(w[SC.id])); } catch (e) { return { ok: false, fout: 'Map van deze scan niet gevonden in Drive' }; }
+  var bestanden = [], it = map.getFiles();
+  while (it.hasNext()) { var f = it.next(); if (/^pagina \d+\.(jpg|pdf)$/.test(f.getName())) bestanden.push(f); }
+  bestanden.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
+  if (!bestanden.length) return { ok: false, fout: "Geen pagina's gevonden in de map van deze scan" };
+  var uit;
+  try {
+    uit = scanUitlezen_(bestanden.filter(function (f) { return /\.jpg$/.test(f.getName()); }), bestanden.filter(function (f) { return /\.pdf$/.test(f.getName()); }));
+  } catch (e) { return { ok: false, fout: 'Uitlezen lukte weer niet: ' + (e && e.message || e) }; }
+  var opm = String(w[SC.opm] || '').split('; ').filter(function (x) { return x && !/^Uitlezen lukte niet|W-nummer|graag kiezen/.test(x); });
+  if (!w[SC.woId]) {
+    var wo = uit.werkorderNr ? scanZoekWo_({ nr: uit.werkorderNr }) : null;
+    if (wo) { w[SC.woId] = wo.id; w[SC.wo] = wo.nr; w[SC.klant] = wo.klant; }
+    else {
+      w[SC.wo] = uit.werkorderNr || ''; w[SC.klant] = uit.klant || '';
+      opm.push(uit.werkorderNr ? 'W-nummer ' + uit.werkorderNr + ' niet gevonden, graag kiezen' : 'Geen W-nummer gelezen, graag kiezen');
+    }
+  }
+  w[SC.uit] = JSON.stringify(uit).slice(0, 45000);
+  w[SC.opm] = opm.concat(['opnieuw uitgelezen door ' + wie + ' ' + Utilities.formatDate(new Date(), scanTz_(), 'dd-MM HH:mm')]).join('; ').slice(0, 2000);
+  sh.getRange(gev.rij, 1, 1, w.length).setValues([w]);
+  navragenDocStil_();
+  return { ok: true, melding: 'Opnieuw uitgelezen' + (w[SC.woId] ? ', werkorder ' + w[SC.wo] : ''), scan: scanAlsObject_(w) };
 }
 
 /* ---------- verwijderen door kantoor (zacht: status 'verwijderd', niets wordt echt gewist) ----------
