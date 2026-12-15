@@ -167,15 +167,14 @@ function verlofControleActie_(req) {
   if (!req || ['verlofControleLijst', 'verlofControleBesluit', 'verlofControleZiek', 'verlofControleBeter', 'verlofControleZiekWeg'].indexOf(req.actie) < 0) return null;
   var wie = controleWie_(req.controleSleutel);
   if (!wie) return { ok: false, controleOpnieuw: true, fout: 'Log opnieuw in.' };
-  // Afdelingshoofd: alleen ziek/beter melden (en "gezien") voor de eigen afdeling; verlofaanvragen zijn voor kantoor.
+  // Afdelingshoofd: ziek/beter melden en verlofaanvragen goed- of afkeuren, alleen voor de eigen afdeling (Nathan 15-12).
   var afd = typeof controleAfdelingVan_ === 'function' ? controleAfdelingVan_(wie) : '';
   if (afd) {
     var magNaam = function (n) { return controleInAfdeling_(n, afd, wie); };
     if (req.actie === 'verlofControleZiek' && !magNaam(req.wie)) return { ok: false, fout: 'Je kunt alleen collega\'s van je eigen afdeling ziek melden.' };
     if (req.actie === 'verlofControleBeter' || req.actie === 'verlofControleBesluit' || req.actie === 'verlofControleZiekWeg') {
       var gg = verlofRij_(String(req.id || ''));
-      if (!gg || !magNaam(gg.a.wie) || ['ziek', 'beter'].indexOf(gg.a.status) < 0) return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
-      if (req.actie === 'verlofControleBesluit' && req.besluit !== 'gezien') return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
+      if (!gg || !magNaam(gg.a.wie)) return { ok: false, fout: 'Dit hoort niet bij je eigen afdeling.' };
     }
   }
   try {
@@ -211,7 +210,7 @@ function verlofControleActie_(req) {
       } finally { lock.releaseLock(); }
     }
     var alle = verlofAanvragenMetPlanning_();
-    if (afd) alle = alle.filter(function (x) { return (x.status === 'ziek' || x.status === 'beter') && magNaam(x.wie); });
+    if (afd) alle = alle.filter(function (x) { return magNaam(x.wie); });
     return { ok: true, aanvragen: alle, afdeling: afd };
   } catch (e) {
     console.error('Verlof-controle fout: ' + (e && e.stack || e));

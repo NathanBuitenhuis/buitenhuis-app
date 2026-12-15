@@ -525,7 +525,6 @@
       : '<p class="zacht">Niemand ziek gemeld.</p>';
     h += '<div class="ziekform"><b>Ziek melden</b> <select id="zkWie"><option value="">Collega…</option>' + namen.map((n) => '<option>' + esc(n) + '</option>').join('') + '</select>' +
       ' eerste ziektedag <input type="date" id="zkVan" value="' + esc(V.vandaag) + '"> <input id="zkOpm" placeholder="Opmerking (mag leeg)"> <button class="hoofd" id="zkKnop">Ziek melden</button></div></div>';
-    if (V.afdeling) return h; // afdelingshoofd: alleen ziek/beter melden
     h += '<div class="aanvragen"><h3>Verlofaanvragen uit de app' + (open.length ? ' <span class="teller">' + open.length + '</span>' : '') + '</h3>';
     if (!open.length && !nogPlannen.length) return h + '<p class="zacht">Geen open aanvragen.</p></div>';
     h += '<table class="lijst">' + open.map((a) => '<tr><td><b>' + esc(a.wie) + '</b></td><td>' + periode(a) + '</td><td>' + getal(a.uren) + ' u</td><td>' + esc(a.soort) + (a.opm ? '<div class="klein">' + esc(a.opm) + '</div>' : '') + '</td>' +
@@ -600,7 +599,7 @@
     }
   });
   function tekenVerlof() {
-    $('verlofKopTitel').textContent = V.afdeling ? 'Ziek melden · ' + V.afdeling : 'Verlof per collega';
+    $('verlofKopTitel').textContent = V.afdeling ? 'Verlof en ziek · ' + V.afdeling : 'Verlof per collega';
     if (V.afdeling) { $('verlofLijst').innerHTML = aanvraagHtml(); return; }
     const k = kaartVan(vJaar), kaart = vJaar <= k.kaartJaar;
     const bijgewerkt = V.contract.reduce((m, c) => (c.bijgewerkt > m ? c.bijgewerkt : m), '');
