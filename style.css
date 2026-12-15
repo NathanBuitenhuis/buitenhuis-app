@@ -316,3 +316,13 @@ body.scgeenscroll { overflow: hidden; }
 .urtijden { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .urtijden label { margin: 0 0 8px; }
 .urtotaal { font-weight: 700; text-align: center; margin: 10px 0 0; }
+
+/* Versturen op de achtergrond */
+.onderweg { position: fixed; left: 10px; right: 10px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 7; display: grid; gap: 6px; }
+.onderweg[hidden] { display: none; }
+.ow { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--lijn); border-radius: 12px; padding: 8px 10px; font-size: 14px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,.08); }
+.ow span:not(.owdraai) { flex: 1; }
+.ow.fout { border-color: #f0c4bd; background: #fdf1ef; color: var(--rood); }
+.ow button { border: 1px solid var(--lijn); background: #fff; border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 13px; color: var(--tekst); }
+.owdraai { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--lijn); border-top-color: var(--oranje); animation: draai .8s linear infinite; flex: 0 0 auto; }
+@keyframes draai { to { transform: rotate(360deg); } }
