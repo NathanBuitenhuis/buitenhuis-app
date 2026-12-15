@@ -247,7 +247,7 @@
         regels: uren.filter((r) => r.wie === m.naam && r.status !== 'weg' && binnen(r.datum)),
         werkbonnen: werkbonnen.filter((b) => b.wie === m.naam && binnen(b.datum)).map((b) => ({ id: b.id, datum: b.datum, uren: b.uren, nr: b.nr, wo: b.wo, klant: b.klant, begin: b.begin })) };
     }
-    if (req.actie === 'verlof' || req.actie === 'verlofAanvraag' || req.actie === 'verlofIntrekken') {
+    if (['verlof', 'verlofAanvraag', 'verlofIntrekken', 'ziekMelden', 'beterMelden'].indexOf(req.actie) >= 0) {
       let melding = '';
       const perDag = 8;
       if (req.actie === 'verlofAanvraag') {
@@ -266,9 +266,18 @@
         if (!a || a.status !== 'aangevraagd') return { ok: false, fout: 'Deze aanvraag kan niet meer ingetrokken worden.' };
         a.status = 'ingetrokken'; melding = 'Aanvraag ingetrokken';
       }
+      if (req.actie === 'ziekMelden') {
+        if (!verlofAanvragen.some((a) => a.wie === m.naam && a.status === 'ziek')) verlofAanvragen.push({ id: req.id, wie: m.naam, van: iso(0), tot: '', uren: 0, soort: 'Ziek', opm: req.opm || '', status: 'ziek', reden: '' });
+        melding = 'Ziekmelding is naar kantoor gestuurd. Beterschap!';
+      }
+      if (req.actie === 'beterMelden') {
+        const a = verlofAanvragen.find((y) => y.wie === m.naam && y.status === 'ziek');
+        if (a) { a.status = 'beter'; a.tot = iso(0); }
+        melding = 'Fijn dat je weer beter bent. Kantoor weet het.';
+      }
       const mijn = verlofAanvragen.filter((a) => a.wie === m.naam).sort((a, b) => (a.van < b.van ? 1 : -1));
       const aangevraagd = mijn.filter((a) => a.status === 'aangevraagd').reduce((t, a) => t + a.uren, 0);
-      return { ok: true, vandaag: iso(0), melding: melding, urenPerDag: perDag, soorten: ['Vakantie', 'Vrije dag', 'Dokter / tandarts', 'Bijzonder verlof'], aanvragen: mijn,
+      return { ok: true, vandaag: iso(0), melding: melding, urenPerDag: perDag, ziek: mijn.find((a) => a.status === 'ziek') || null, soorten: ['Vakantie', 'Vrije dag', 'Dokter / tandarts', 'Bijzonder verlof'], aanvragen: mijn,
         saldo: { jaar: Number(iso(0).slice(0, 4)), vorig: 12, recht: 216, opgenomen: 152, gepland: 16, over: 60, aangevraagd: aangevraagd, onbekend: false } };
     }
     if (req.actie === 'werkbon') {

@@ -130,3 +130,5 @@ table.verlof tr.uitklap td { text-align: left; background: #fafbfc; white-space:
 .aanvragen td.acties { white-space: nowrap; text-align: right; }
 .aanvragen input.reden { width: 170px; }
 .aanvragen tr.gepland td { color: var(--zacht); }
+.aanvragen.ziek { background: #fdf1ef; border-color: #f0cfc9; }
+.aanvragen.ziek .teller { background: var(--rood, #c0392b); }

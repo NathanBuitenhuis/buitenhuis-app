@@ -21,6 +21,7 @@ window.CONTROLE_DEMO = (function () {
   const aanvragen = [
     { id: 'VA-demo1', tijd: iso(nu) + ' 08:10', wie: 'Piet', van: over(20), tot: over(24), uren: 40, soort: 'Vakantie', opm: 'Weekje weg', status: 'aangevraagd', door: '', reden: '', inPlanning: false },
     { id: 'VA-demo2', tijd: iso(nu) + ' 07:55', wie: 'Kees', van: over(3), tot: over(3), uren: 2, soort: 'Dokter / tandarts', opm: '', status: 'aangevraagd', door: '', reden: '', inPlanning: false },
+    { id: 'ZK-demo3', tijd: iso(nu) + ' 07:05', wie: 'Jan', van: iso(nu), tot: '', uren: 0, soort: 'Ziek', opm: 'Griep', status: 'ziek', door: '', reden: '', inPlanning: false },
   ];
   let akkoord = [], boekingen = [], recht = [], contract = [
     { wie: 'Jan', week: 40, maand: { 12: 16 } }, { wie: 'Piet', week: 40, maand: { 12: 8 } }, { wie: 'Kees', week: 32, maand: {} },
@@ -86,7 +87,7 @@ window.CONTROLE_DEMO = (function () {
     if (req.actie === 'controleRecht') { recht = recht.filter((r) => !(r.jaar === req.jaar && r.wie === req.wie)); recht.push({ jaar: req.jaar, wie: req.wie, recht: req.recht }); return { ok: true }; }
     if (req.actie === 'verlofControleBesluit') {
       const a = aanvragen.find((x) => x.id === req.id); if (!a) return { ok: false, fout: 'Aanvraag niet gevonden.' };
-      Object.assign(a, { status: req.besluit, door: 'Demo', reden: req.reden || '' }); return { ok: true, aanvragen };
+      if (req.besluit === 'gezien') a.door = 'Demo'; else Object.assign(a, { status: req.besluit, door: 'Demo', reden: req.reden || '' }); return { ok: true, aanvragen };
     }
     if (req.actie === 'controleVerlofAlles') {
       const j = Number(iso(new Date()).slice(0, 4)) + 1;

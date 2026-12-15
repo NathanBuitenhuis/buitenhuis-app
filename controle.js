@@ -453,7 +453,16 @@
     const open = lijst.filter((a) => a.status === 'aangevraagd');
     const nogPlannen = lijst.filter((a) => a.status === 'goedgekeurd' && !a.inPlanning && a.tot >= V.vandaag);
     const periode = (a) => esc(kortDatum(a.van)) + (a.tot !== a.van ? ' t/m ' + esc(kortDatum(a.tot)) : '');
-    let h = '<div class="aanvragen"><h3>Verlofaanvragen uit de app' + (open.length ? ' <span class="teller">' + open.length + '</span>' : '') + '</h3>';
+    const ziek = lijst.filter((a) => a.status === 'ziek');
+    const nieuwZiek = ziek.filter((a) => !a.door).length;
+    let h = '';
+    if (ziek.length) {
+      h += '<div class="aanvragen ziek"><h3>Ziek gemeld' + (nieuwZiek ? ' <span class="teller">' + nieuwZiek + '</span>' : '') + '</h3><table class="lijst">' +
+        ziek.map((a) => '<tr><td><b>' + esc(a.wie) + '</b></td><td>sinds ' + esc(kortDatum(a.van)) + '</td><td colspan="2">' + esc(a.opm || '') + '</td>' +
+          '<td class="acties">' + (a.door ? '<span class="klein">Gezien door ' + esc(String(a.door).split(' ')[0]) + '. Zet het in de Bouwmakers-planning.</span>'
+            : '<button class="hoofd" data-besluit="gezien" data-id="' + esc(a.id) + '">Gezien</button>') + '</td></tr>').join('') + '</table></div>';
+    }
+    h += '<div class="aanvragen"><h3>Verlofaanvragen uit de app' + (open.length ? ' <span class="teller">' + open.length + '</span>' : '') + '</h3>';
     if (!open.length && !nogPlannen.length) return h + '<p class="zacht">Geen open aanvragen.</p></div>';
     h += '<table class="lijst">' + open.map((a) => '<tr><td><b>' + esc(a.wie) + '</b></td><td>' + periode(a) + '</td><td>' + getal(a.uren) + ' u</td><td>' + esc(a.soort) + (a.opm ? '<div class="klein">' + esc(a.opm) + '</div>' : '') + '</td>' +
       '<td class="acties"><input class="reden" data-reden="' + esc(a.id) + '" placeholder="Reden (mag leeg)"> <button class="hoofd" data-besluit="goedgekeurd" data-id="' + esc(a.id) + '">Goedkeuren</button> <button data-besluit="afgewezen" data-id="' + esc(a.id) + '">Afwijzen</button></td></tr>').join('') +
@@ -480,7 +489,7 @@
       const inv = document.querySelector('[data-reden="' + t.dataset.id + '"]');
       const r = await api({ actie: 'verlofControleBesluit', id: t.dataset.id, besluit: t.dataset.besluit, reden: inv ? inv.value : '' });
       if (!r.ok) { toast(r.fout || 'Opslaan lukte niet'); return; }
-      toast(t.dataset.besluit === 'goedgekeurd' ? 'Goedgekeurd. Zet het nog in de Bouwmakers-planning.' : 'Afgewezen');
+      toast(t.dataset.besluit === 'goedgekeurd' ? 'Goedgekeurd. Zet het nog in de Bouwmakers-planning.' : t.dataset.besluit === 'gezien' ? 'Genoteerd als gezien' : 'Afgewezen');
       await laadVerlof(); tekenVerlof(); return;
     }
     if (t.id === 'vbBoek') {

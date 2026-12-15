@@ -24,7 +24,9 @@
   function getal(u) { return String(Math.round(Number(u) * 100) / 100).replace('.', ','); }
   function uurTekst(u) { return getal(u) + ' uur'; }
   function dagTekst(s) { const d = datum(s); return DAGEN[d.getDay()] + ' ' + d.getDate() + ' ' + MAANDEN[d.getMonth()]; }
-  function periode(a) { return a.van === a.tot ? dagTekst(a.van) : dagTekst(a.van) + ' t/m ' + dagTekst(a.tot); }
+  function periode(a) {
+    if (a.soort === 'Ziek') return a.tot ? 'Ziek ' + (a.tot === a.van ? dagTekst(a.van) : dagTekst(a.van) + ' t/m ' + dagTekst(a.tot)) : 'Ziek sinds ' + dagTekst(a.van);
+    return a.van === a.tot ? dagTekst(a.van) : dagTekst(a.van) + ' t/m ' + dagTekst(a.tot); }
   function werkdagen(van, tot) {
     let n = 0;
     for (let d = van; d <= tot; d = plus(d, 1)) { const x = datum(d).getDay(); if (x !== 0 && x !== 6) n++; }
@@ -49,7 +51,7 @@
     zet(r);
   }
   function zet(r) {
-    o = { vandaag: r.vandaag, saldo: r.saldo, aanvragen: r.aanvragen || [], soorten: r.soorten || STD_SOORTEN, urenPerDag: r.urenPerDag || 8 };
+    o = { vandaag: r.vandaag, ziek: r.ziek || null, saldo: r.saldo, aanvragen: r.aanvragen || [], soorten: r.soorten || STD_SOORTEN, urenPerDag: r.urenPerDag || 8 };
     bewaar();
     teken();
   }
@@ -64,9 +66,25 @@
 
   /* ---------- tekenen ---------- */
   function teken() {
+    tekenZiek();
     tekenSaldo();
     tekenForm();
     tekenLijst();
+  }
+
+  function tekenZiek() {
+    const el = $('vlZiek');
+    if (o && o.ziek) {
+      el.className = 'vlziek is';
+      el.innerHTML = '<b>Je bent ziek gemeld sinds ' + esc(dagTekst(o.ziek.van)) + '.</b><p class="klein">Beterschap! Kantoor weet het.</p>' +
+        '<button id="vlBeter" class="hoofdknop groen"' + (bezig ? ' disabled' : '') + '>Ik ben weer beter</button>';
+      return;
+    }
+    el.className = 'vlziek';
+    el.innerHTML = '<b>Ziek?</b> <span class="klein">Laat het kantoor meteen weten.</span>' +
+      (zeker === 'ziek' ? '<input id="vlZiekOpm" maxlength="200" placeholder="Opmerking (mag leeg)">' : '') +
+      '<button id="vlZiekKnop" class="tweede rood"' + (bezig ? ' disabled' : '') + '>' + (zeker === 'ziek' ? 'Ja, meld mij ziek' : 'Ik ben ziek') + '</button>' +
+      '<p class="klein">Bel ook even naar kantoor als dat kan.</p>';
   }
 
   function tekenSaldo() {
@@ -122,10 +140,12 @@
         : a.status === 'afgewezen' ? '<span class="status fout">afgewezen</span>'
           : a.status === 'ingetrokken' ? '<span class="status">ingetrokken</span>'
             : a.status === 'wacht' ? '<span class="status nieuw">wordt verstuurd</span>'
+              : a.status === 'ziek' ? '<span class="status fout">ziek gemeld</span>'
+                : a.status === 'beter' ? '<span class="status">beter gemeld</span>'
               : '<span class="status nieuw">aangevraagd</span>';
       const kan = a.status === 'aangevraagd';
       return '<div class="boeking urrij' + (a.status === 'ingetrokken' ? ' vluit' : '') + '"><div class="info"><b>' + esc(periode(a)) + '</b>' +
-        '<div class="klein">' + esc(a.soort + ' · ' + uurTekst(a.uren)) + (a.opm ? ' · ' + esc(a.opm) : '') + '</div>' +
+        '<div class="klein">' + esc(a.soort === 'Ziek' ? 'Ziekmelding' : a.soort + ' · ' + uurTekst(a.uren)) + (a.opm ? ' · ' + esc(a.opm) : '') + '</div>' +
         (a.status === 'afgewezen' && a.reden ? '<div class="klein fout">' + esc(a.reden) + '</div>' : '') + '</div>' +
         st + (kan ? '<button class="weg" data-vlweg="' + esc(a.id) + '" aria-label="Intrekken">×</button>' : '') + '</div>';
     }).join('');
@@ -159,6 +179,24 @@
     BH().toast(r.melding || 'Ingetrokken');
   }
 
+  async function ziekOfBeter(actie) {
+    if (bezig) return;
+    const req = { actie: actie };
+    if (actie === 'ziekMelden') {
+      if (zeker !== 'ziek') { zeker = 'ziek'; tekenZiek(); BH().toast('Tik nog een keer om je ziek te melden'); return; }
+      req.id = 'ZK-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
+      req.opm = ($('vlZiekOpm') && $('vlZiekOpm').value.trim()) || '';
+    }
+    zeker = '';
+    bezig = true; tekenZiek();
+    let r = await BH().api(BH().metSleutel(req), true);
+    if (r && !r.ok && /verbinding/i.test(r.fout || '')) r = await BH().api(BH().metSleutel(req), true);
+    bezig = false;
+    if (!r || !r.ok) { tekenZiek(); BH().toast((r && r.fout) || 'Versturen lukte niet. Bel kantoor.'); return; }
+    zet(r);
+    BH().toast(r.melding || 'Verstuurd');
+  }
+
   function koppel() {
     if (gekoppeld) return;
     gekoppeld = true;
@@ -170,6 +208,10 @@
     $('vlPlus').addEventListener('click', () => { f.uren = Math.min(12, f.uren + 0.5); tekenForm(); });
     $('vlOpm').addEventListener('input', () => { f.opm = $('vlOpm').value; });
     $('vlVerstuur').addEventListener('click', verstuur);
+    $('vlZiek').addEventListener('click', (e) => {
+      if (e.target.id === 'vlZiekKnop') ziekOfBeter('ziekMelden');
+      if (e.target.id === 'vlBeter') ziekOfBeter('beterMelden');
+    });
     $('vlLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-vlweg]'); if (b) intrekken(b.dataset.vlweg); });
   }
 

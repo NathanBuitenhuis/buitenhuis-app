@@ -27,7 +27,7 @@ var VERLOF_TELT = /vakantie|verlof|vrij|ziek|adv|atv|feestdag|snipper|dokter|tan
 
 /* ---------- app (monteur) ---------- */
 function verlofActie_(req, wie) {
-  if (!req || ['verlof', 'verlofAanvraag', 'verlofIntrekken'].indexOf(req.actie) < 0) return null;
+  if (!req || ['verlof', 'verlofAanvraag', 'verlofIntrekken', 'ziekMelden', 'beterMelden'].indexOf(req.actie) < 0) return null;
   if (wie && typeof wie === 'object') wie = wie.naam || wie.name || '';
   wie = String(wie || '');
   if (!wie) return { ok: false, fout: 'Log opnieuw in.', opnieuw: true };
@@ -37,7 +37,10 @@ function verlofActie_(req, wie) {
       var lock = LockService.getScriptLock();
       lock.waitLock(20000);
       try {
-        var r = req.actie === 'verlofAanvraag' ? verlofNieuw_(req.aanvraag || {}, wie) : verlofIntrek_(String(req.id || ''), wie);
+        var r = req.actie === 'verlofAanvraag' ? verlofNieuw_(req.aanvraag || {}, wie)
+          : req.actie === 'ziekMelden' ? verlofZiek_(req, wie)
+            : req.actie === 'beterMelden' ? verlofBeter_(wie)
+              : verlofIntrek_(String(req.id || ''), wie);
         if (r.fout) return { ok: false, fout: r.fout };
         melding = r.melding;
       } finally { lock.releaseLock(); }
@@ -56,7 +59,8 @@ function verlofOverzicht_(wie) {
   var aanvragen = verlofAanvragen_().filter(function (a) { return verlofVoornaam_(a.wie) === verlofVoornaam_(wie); });
   var s = verlofSaldo_(wie, jaar, vandaag, aanvragen);
   aanvragen.sort(function (a, b) { return a.van < b.van ? 1 : -1; });
-  return { ok: true, vandaag: vandaag, saldo: s, aanvragen: aanvragen.slice(0, 30), soorten: VERLOF_SOORTEN, urenPerDag: verlofUrenPerDag_(wie) };
+  var ziek = aanvragen.filter(function (a) { return a.status === 'ziek'; })[0] || null;
+  return { ok: true, vandaag: vandaag, saldo: s, aanvragen: aanvragen.slice(0, 30), soorten: VERLOF_SOORTEN, urenPerDag: verlofUrenPerDag_(wie), ziek: ziek };
 }
 
 function verlofNieuw_(x, wie) {
@@ -92,6 +96,41 @@ function verlofIntrek_(id, wie) {
   return { melding: 'Aanvraag ingetrokken' };
 }
 
+/* ---------- ziekmelden ----------
+ * Monteur tikt "Ik ben ziek": regel in tabblad Verlofaanvragen (Soort Ziek, Status ziek) en een mail naar kantoor
+ * (scripteigenschap MELDING_EMAIL, als die er is). Telt niet mee voor het verlofsaldo.
+ * "Ik ben weer beter": Tot = gisteren (of vandaag als hij dezelfde dag beter is), Status beter. */
+function verlofZiek_(req, wie) {
+  var open = verlofAanvragen_().filter(function (a) { return a.status === 'ziek' && verlofVoornaam_(a.wie) === verlofVoornaam_(wie); })[0];
+  if (open) return { melding: 'Je staat al ziek gemeld sinds ' + open.van };
+  var id = /^ZK-[a-z0-9]{6,20}$/.test(String(req.id || '')) ? String(req.id) : 'ZK-' + Date.now().toString(36);
+  if (verlofAanvragen_().some(function (a) { return a.id === id; })) return { melding: 'Ziekmelding is al binnen' };
+  var vandaag = urenVandaag_(), nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm');
+  var opm = String(req.opm || '').slice(0, 200);
+  var rij = [id, nu, controleVeilig_(wie), vandaag, '', '0', 'Ziek', controleVeilig_(opm), 'ziek', '', '', ''];
+  var sh = controleTab_(VERLOF_AANVRAAG), rng = sh.getRange(sh.getLastRow() + 1, 1, 1, rij.length);
+  rng.setNumberFormat('@'); rng.setValues([rij]);
+  verlofMailKantoor_('Ziekmelding: ' + wie, wie + ' heeft zich ziek gemeld in de app (' + nu + ').' + (opm ? '\nOpmerking: ' + opm : '') +
+    '\n\nZie de urencontrole (Verlof) en zet het in de Bouwmakers-planning.');
+  return { melding: 'Ziekmelding is naar kantoor gestuurd. Beterschap!' };
+}
+function verlofBeter_(wie) {
+  var open = verlofAanvragen_().filter(function (a) { return a.status === 'ziek' && verlofVoornaam_(a.wie) === verlofVoornaam_(wie); })[0];
+  if (!open) return { melding: 'Je stond niet ziek gemeld' };
+  var g = verlofRij_(open.id), vandaag = urenVandaag_();
+  var tot = open.van < vandaag ? urenPlusDagen_(vandaag, -1) : vandaag;
+  var sh = controleTab_(VERLOF_AANVRAAG);
+  sh.getRange(g.rij, 5).setNumberFormat('@').setValue(tot);
+  sh.getRange(g.rij, 9).setNumberFormat('@').setValue('beter');
+  verlofMailKantoor_('Weer beter: ' + wie, wie + ' heeft zich beter gemeld in de app. Ziek van ' + open.van + ' t/m ' + tot + '.');
+  return { melding: 'Fijn dat je weer beter bent. Kantoor weet het.' };
+}
+function verlofMailKantoor_(onderwerp, tekst) {
+  var aan = PropertiesService.getScriptProperties().getProperty('MELDING_EMAIL');
+  if (!aan) return;
+  try { MailApp.sendEmail(aan, onderwerp, tekst); } catch (e) { console.error('Mail ziekmelding lukte niet: ' + e); }
+}
+
 /* ---------- urencontrole (controleurs) ---------- */
 function verlofControleActie_(req) {
   if (!req || ['verlofControleLijst', 'verlofControleBesluit'].indexOf(req.actie) < 0) return null;
@@ -100,14 +139,16 @@ function verlofControleActie_(req) {
   try {
     if (req.actie === 'verlofControleBesluit') {
       var besluit = String(req.besluit || '');
-      if (['goedgekeurd', 'afgewezen'].indexOf(besluit) < 0) return { ok: false, fout: 'Kies goedkeuren of afwijzen.' };
+      if (['goedgekeurd', 'afgewezen', 'gezien'].indexOf(besluit) < 0) return { ok: false, fout: 'Kies goedkeuren of afwijzen.' };
       var lock = LockService.getScriptLock();
       lock.waitLock(20000);
       try {
         var g = verlofRij_(String(req.id || ''));
         if (!g) return { ok: false, fout: 'Aanvraag niet gevonden.' };
         if (g.a.status === 'ingetrokken') return { ok: false, fout: 'Deze aanvraag is ingetrokken.' };
-        verlofZet_(g.rij, besluit, wie, String(req.reden || '').slice(0, 200));
+        if (besluit === 'gezien') { // ziekmelding: alleen noteren wie het gezien heeft, status blijft
+          controleTab_(VERLOF_AANVRAAG).getRange(g.rij, 10, 1, 2).setNumberFormat('@').setValues([[controleVeilig_(wie), Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm')]]);
+        } else verlofZet_(g.rij, besluit, wie, String(req.reden || '').slice(0, 200));
       } finally { lock.releaseLock(); }
     }
     return { ok: true, aanvragen: verlofAanvragenMetPlanning_() };
@@ -197,7 +238,7 @@ function verlofInPlanning_(a, planning) {
   var sl = verlofVoornaam_(a.wie), mw = verlofMedewerkerIds_();
   return planning.some(function (v) {
     var d = String(v.Datum);
-    if (d < a.van || d > a.tot || !VERLOF_TELT.test(v.Soort)) return false;
+    if (d < a.van || d > (a.tot || a.van) || !VERLOF_TELT.test(v.Soort)) return false;
     var mwId = String(v['Medewerker ID'] || '');
     return (mwId && mw[mwId] ? mw[mwId] : verlofVoornaam_(v.Medewerker)) === sl;
   });
