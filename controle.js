@@ -17,6 +17,8 @@
   const DAGEN = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
   const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
   const ZAAK = /buitenhuis/i;
+  // In Bouwmakers staan ook blokkades als 'verlof' (bijv. "Robbin helpen"). Alleen deze woorden tellen als afwezig.
+  const AFWEZIG = /vakantie|verlof|vrij|ziek|adv|atv|feestdag|snipper|dokter|tandarts|bijzonder|zorg/i;
 
   /* ---------- instellingen ---------- */
   const STD = { marge: 30, pauze: 60, pauzeVanaf: 5.5, woonwerk: false };
@@ -106,13 +108,13 @@
 
     personen.forEach((p) => {
       p.contract = contractVan[p.sl] || null;
-      W.dagen.forEach((d) => { p.dagen[d] = { datum: d, uren: [], werkbonnen: [], plan: [], verlof: [], ritten: [] }; });
+      W.dagen.forEach((d) => { p.dagen[d] = { datum: d, uren: [], werkbonnen: [], plan: [], verlof: [], blok: [], ritten: [] }; });
     });
     const zet = (p, d, soort, x) => { if (p && p.dagen[d]) p.dagen[d][soort].push(x); };
     (W.uren || []).forEach((x) => zet(vind(x.wie), x.datum, 'uren', x));
     (W.werkbonnen || []).forEach((x) => zet(vind(x.wie), x.datum, 'werkbonnen', x));
     (W.planning || []).forEach((x) => zet(vind(x.wie, x.mwId), x.datum, 'plan', x));
-    (W.verlof || []).forEach((x) => zet(vind(x.wie, x.mwId), x.datum, 'verlof', x));
+    (W.verlof || []).forEach((x) => zet(vind(x.wie, x.mwId), x.datum, AFWEZIG.test(x.soort) && !/eventueel/i.test(x.soort) ? 'verlof' : 'blok', x));
     (W.ritten || []).forEach((x) => zet(vind(x.wie), x.datum, 'ritten', x));
 
     personen.forEach((p) => {
@@ -313,7 +315,7 @@
 
     // tijdlijn 05:00 - 20:00
     let tl = '<div class="tijdlijn"><div class="baan" data-naam="Planning">' + D.plan.map((x) => balk('plan', min(x.start), min(x.eind), (x.nr || '') + ' ' + (x.klant || ''), x.start + '–' + x.eind + ' ' + x.klant + ' ' + x.adres)).join('') +
-      D.verlof.map((x) => balk('verlof', min(x.start), min(x.eind), x.soort)).join('') + '</div>';
+      D.verlof.map((x) => balk('verlof', min(x.start), min(x.eind), x.soort)).join('') + D.blok.map((x) => balk('plan', min(x.start), min(x.eind), x.soort)).join('') + '</div>';
     tl += '<div class="baan" data-naam="Bus">';
     D.ritten.forEach((r, i) => {
       tl += balk('rit', min(r.start), min(r.eind), '', r.start + '–' + r.eind + ' rijden: ' + r.van + ' → ' + r.naar);
@@ -335,7 +337,8 @@
         D.ritten.map((r) => '<tr><td>' + esc(r.start + '–' + r.eind) + '</td><td>' + esc(r.van) + ' → <b>' + esc(r.naar) + '</b>' + (r.stil ? '<div class="klein">daarna ' + esc(uu(duur(r.stil))) + ' stil</div>' : '') + '</td><td>' + (r.km ? getal(r.km) : '') + '</td></tr>').join('') + '</table>';
       if (D.bus && D.bus.woonwerk) h += '<p class="klein">Woon-werkrit (' + uu(D.bus.woonwerk) + ') telt niet mee. Aanpassen bij Instellingen.</p>';
     }
-    if (D.plan.length) h += '<h3>Planning</h3><table class="lijst">' + D.plan.map((x) => '<tr><td>' + esc(x.start + '–' + x.eind) + '</td><td>' + esc(x.nr) + ' ' + esc(x.klant) + '<div class="klein">' + esc(x.adres) + '</div></td></tr>').join('') + '</table>';
+    if (D.plan.length || D.blok.length || D.verlof.length) h += '<h3>Planning</h3><table class="lijst">' + D.plan.map((x) => '<tr><td>' + esc(x.start + '–' + x.eind) + '</td><td>' + esc(x.nr) + ' ' + esc(x.klant) + '<div class="klein">' + esc(x.adres) + '</div></td></tr>').join('') +
+      D.verlof.concat(D.blok).map((x) => '<tr><td>' + esc(x.start + '–' + x.eind) + '</td><td>' + esc(x.soort) + '<div class="klein">' + (D.verlof.indexOf(x) >= 0 ? 'afwezig (Bouwmakers)' : 'notitie in de planning, telt niet als verlof') + '</div></td></tr>').join('') + '</table>';
     el.innerHTML = h;
   }
 

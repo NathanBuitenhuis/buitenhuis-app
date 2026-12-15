@@ -178,7 +178,8 @@ function controleWeek_(van) {
   var maand = van.slice(0, 7);
   var verlofMaand = {};
   var verlof = controleLees_(CT.verlof).filter(function (r) {
-    if (String(r.Datum).slice(0, 7) === maand || String(r.Datum).slice(0, 7) === dagen[6].slice(0, 7)) {
+    var afwezig = /vakantie|verlof|vrij|ziek|adv|atv|feestdag|snipper|dokter|tandarts|bijzonder|zorg/i.test(r.Soort) && !/eventueel/i.test(r.Soort);
+    if (afwezig && (String(r.Datum).slice(0, 7) === maand || String(r.Datum).slice(0, 7) === dagen[6].slice(0, 7))) {
       var sl = String(r.Datum).slice(0, 7) + '|' + String(r['Medewerker ID']);
       verlofMaand[sl] = (verlofMaand[sl] || 0) + controleVerlofUren_(r.Start, r.Eind);
     }
