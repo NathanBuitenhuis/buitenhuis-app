@@ -134,3 +134,6 @@ table.verlof tr.uitklap td { text-align: left; background: #fafbfc; white-space:
 .aanvragen.ziek .teller { background: var(--rood, #c0392b); }
 select.licht { background: #2b3035; border: 1px solid #4a5056; color: #e6e8ea; border-radius: 6px; padding: 5px 8px; font: inherit; }
 .ziekform { margin-top: 8px; padding-top: 8px; border-top: 1px solid #f0cfc9; } .ziekform input, .ziekform select, .aanvragen td.acties input[type=date] { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--lijn); border-radius: 6px; }
+/* Afdelingshoofd: alleen week + akkoord voor de eigen afdeling */
+body.afd #knopVerlof, body.afd #afdeling, body.afd button[data-tekort], body.afd .alleenKantoor { display: none !important; }
+#titelAfd { color: #f39a2b; }

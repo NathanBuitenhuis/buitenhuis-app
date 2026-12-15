@@ -22,6 +22,9 @@
  */
 
 var CONTROLE_STANDAARD = ['Nathan Buitenhuis', 'Erik-Jan', 'Marie-Claire'];
+// Afdelingshoofden (Nathan 15-12): zien en keuren alleen de uren van hun eigen afdeling (afdeling uit Bouwmakers, tab Afdelingen).
+// Scripteigenschap CONTROLE_AFDELING (JSON, bijv. {"Lisanne":"VT"}) gaat voor.
+var CONTROLE_AFDELING_STANDAARD = { Lisanne: 'VT', Sabine: 'RT', Michelle: 'IT' };
 var CT = {
   ritten: { naam: 'Ritten', kop: ['Datum', 'Voertuig', 'Medewerker', 'Kenteken', 'Start', 'Eind', 'Van', 'Naar', 'Km', 'Rijtijd', 'Stilstaan', 'Bijgewerkt'] },
   verlof: { naam: 'Verlof', kop: ['Datum', 'Medewerker ID', 'Medewerker', 'Soort', 'Start', 'Eind', 'Bijgewerkt'] },
@@ -88,6 +91,15 @@ function controleActie_(req) {
     if (a === 'controleLogin') return controleLogin_(req);
     var wie = controleWie_(req.controleSleutel);
     if (!wie) return { ok: false, controleOpnieuw: true, fout: 'Log opnieuw in.' };
+    var afd = controleAfdelingVan_(wie);
+    if (afd) { // afdelingshoofd: alleen de week bekijken en akkoord geven voor de eigen afdeling
+      if (a === 'controleWeek') return controleAlleenAfdeling_(controleWeek_(String(req.van || '')), afd, wie);
+      if (a === 'controleAkkoord') {
+        if (!controleInAfdeling_(req.wie, afd, wie)) return { ok: false, fout: 'Je kunt alleen uren van je eigen afdeling goedkeuren.' };
+        return controleAkkoord_(req, wie);
+      }
+      return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
+    }
     if (a === 'controleWeek') return controleWeek_(String(req.van || ''));
     if (a === 'controleAkkoord') return controleAkkoord_(req, wie);
     if (a === 'controleContract') return controleContract_(req.regels || []);
@@ -106,8 +118,48 @@ function controleLijst_() {
   return p ? p.split(',').map(function (x) { return x.trim(); }).filter(String) : CONTROLE_STANDAARD;
 }
 function controleMag_(naam) {
+  return controleAlles_(naam) || !!controleAfdelingVan_(naam);
+}
+function controleAlles_(naam) {
   var n = beheerNorm_(naam);
   return !!n && controleLijst_().some(function (b) { return beheerNorm_(b) === n || beheerNorm_(b.split(' ')[0]) === n; });
+}
+// Afdeling van een afdelingshoofd, of '' (controleurs met alles gaan altijd voor).
+function controleAfdelingVan_(naam) {
+  if (!naam || controleAlles_(naam)) return '';
+  var lijst = CONTROLE_AFDELING_STANDAARD;
+  try { var p = PropertiesService.getScriptProperties().getProperty('CONTROLE_AFDELING'); if (p) lijst = JSON.parse(p); } catch (e) { /* standaard */ }
+  var n = beheerNorm_(naam), v = beheerNorm_(String(naam).trim().split(/\s+/)[0]), uit = '';
+  Object.keys(lijst).forEach(function (k) { if (beheerNorm_(k) === n || beheerNorm_(k) === v) uit = String(lijst[k]); });
+  return uit;
+}
+// Namen (genormaliseerd) en Bouwmakers-ids van de afdeling, zonder het afdelingshoofd zelf en zonder Nathan/Erik-Jan/Marie-Claire.
+function controleAfdelingLeden_(afd, zelf) {
+  var namen = {}, ids = {}, z = beheerNorm_(String(zelf || '').trim().split(/\s+/)[0]);
+  controleTeams_().forEach(function (t) {
+    if (t.team !== afd) return;
+    var delen = String(t.wie).trim().split(/\s+/), vol = beheerNorm_(t.wie), eerste = beheerNorm_(delen[0]);
+    if (eerste === z || vol === z || controleAlles_(t.wie)) return; // niet zichzelf en niet de eigenaren
+    namen[vol] = true; namen[eerste] = true; if (t.mwId) ids[String(t.mwId)] = true;
+  });
+  return { namen: namen, ids: ids };
+}
+function controleNaamIn_(wie, leden) {
+  var delen = String(wie || '').trim().split(/\s+/);
+  return !!(leden.namen[beheerNorm_(delen[0])] || (delen.length > 1 && leden.namen[beheerNorm_(delen[0] + delen[1])]));
+}
+function controleInAfdeling_(wie, afd, zelf) { return controleNaamIn_(wie, controleAfdelingLeden_(afd, zelf)); }
+// Weekgegevens terugbrengen tot de eigen afdeling (de server filtert, niet de pagina).
+function controleAlleenAfdeling_(w, afd, zelf) {
+  if (!w || !w.ok) return w;
+  var leden = controleAfdelingLeden_(afd, zelf);
+  var mag = function (x) { return (x.mwId && leden.ids[String(x.mwId)]) || (x.bmId && leden.ids[String(x.bmId)]) || controleNaamIn_(x.wie || x.naam, leden); };
+  ['medewerkers', 'uren', 'werkbonnen', 'planning', 'verlof', 'ritten', 'akkoord', 'contract', 'boekingen', 'ziek'].forEach(function (k) { w[k] = (w[k] || []).filter(mag); });
+  w.teams = (w.teams || []).filter(function (t) { return t.team === afd && mag(t); });
+  var vm = {}; Object.keys(w.verlofMaand || {}).forEach(function (k) { if (leden.ids[k.split('|')[1]]) vm[k] = w.verlofMaand[k]; });
+  w.verlofMaand = vm;
+  w.afdeling = afd;
+  return w;
 }
 
 function controleLogin_(req) {
@@ -127,7 +179,7 @@ function controleLogin_(req) {
   cache.remove(slotKey);
   var sleutel = Utilities.getUuid() + Utilities.getUuid();
   cache.put('controle_' + sleutel, String(rij[ni]), 21600); // 6 uur
-  return { ok: true, controleSleutel: sleutel, naam: String(rij[ni]) };
+  return { ok: true, controleSleutel: sleutel, naam: String(rij[ni]), afdeling: controleAfdelingVan_(String(rij[ni])) };
 }
 function controleWie_(sleutel) {
   if (!sleutel || String(sleutel).length < 40) return null;

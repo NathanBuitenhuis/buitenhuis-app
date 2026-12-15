@@ -167,6 +167,7 @@ function verlofControleActie_(req) {
   if (!req || ['verlofControleLijst', 'verlofControleBesluit', 'verlofControleZiek', 'verlofControleBeter'].indexOf(req.actie) < 0) return null;
   var wie = controleWie_(req.controleSleutel);
   if (!wie) return { ok: false, controleOpnieuw: true, fout: 'Log opnieuw in.' };
+  if (typeof controleAfdelingVan_ === 'function' && controleAfdelingVan_(wie)) return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
   try {
     if (req.actie === 'verlofControleZiek' || req.actie === 'verlofControleBeter') {
       var lk = LockService.getScriptLock();

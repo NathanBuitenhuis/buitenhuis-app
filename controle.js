@@ -110,7 +110,11 @@
     van = v;
     const r = await api({ actie: 'controleWeek', van: v });
     if (!r.ok) { if (!r.controleOpnieuw) toast(r.fout || 'Laden lukte niet'); return; }
-    W = r; reken(); scherm('Week'); tekenWeek();
+    W = r;
+    // Afdelingshoofd: de server stuurt alleen de eigen afdeling; verlof en verlofkaart zijn voor kantoor.
+    document.body.classList.toggle('afd', !!W.afdeling);
+    $('titelAfd').textContent = W.afdeling ? '· ' + W.afdeling : '';
+    reken(); scherm('Week'); tekenWeek();
     if (gekozen && W.personen.find((p) => p.sl === gekozen.sl)) toonDetail(gekozen.sl, gekozen.datum); else $('detail').hidden = true;
   }
 
