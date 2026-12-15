@@ -9,7 +9,13 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
-  const voornaam = (s) => norm(String(s || '').trim().split(/\s+/)[0]);
+  // Dubbele voornamen: "Erik-Jan" in de app is "Erik Jan" in Bouwmakers. Geleerd uit namen met een streepje.
+  const DUBBEL = new Set();
+  const leerDubbel = (lijst) => (lijst || []).forEach((n) => { const v = String(n || '').trim().split(/\s+/)[0]; if (v.indexOf('-') > 0) DUBBEL.add(norm(v)); });
+  const voornaam = (s) => {
+    const t = String(s || '').trim().split(/\s+/);
+    return t.length > 1 && DUBBEL.has(norm(t[0] + t[1])) ? norm(t[0] + t[1]) : norm(t[0]);
+  };
   const getal = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
   const uu = (min) => { const m = Math.round(Math.abs(min)); return (min < 0 ? '-' : '') + Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
   const min = (t) => { const m = String(t || '').match(/(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
@@ -128,9 +134,12 @@
     // Iedereen: medewerkers uit de app, collega's van de verlofkaart en wie er in de planning/uren/ritten staat.
     // Behalve de zzp'ers (geen urencontrole en geen verlof).
     const ZZP = /^(eddie|martin)$/;
+    leerDubbel((W.medewerkers || []).map((m) => m.naam).concat((W.contract || []).map((c) => c.wie)));
     const voegMw = (naam, extra) => (ZZP.test(voornaam(naam)) ? null : voeg(naam, extra));
     (W.medewerkers || []).forEach((m) => voegMw(m.naam, { bmId: m.bmId, rol: m.rol, bus: m.bus }));
     (W.contract || []).forEach((c) => voegMw(c.wie));
+    // Iedereen uit Bouwmakers met een afdeling (VT/RT/IT/Werkplaats/Kantoor...), behalve de zzp'ers
+    (W.teams || []).forEach((t) => { if (t.team && t.team !== 'ZZP' && t.team !== 'Inhuur') { const p = voegMw(t.wie); if (p && !p.bmId) p.bmId = t.mwId; } });
     [W.uren, W.werkbonnen, W.planning, W.verlof, W.ritten].forEach((l) => (l || []).forEach((x) => { if (x.wie) voegMw(x.wie); }));
     const bijBm = {};
     personen.forEach((p) => { if (p.bmId) bijBm[String(p.bmId)] = p; });
@@ -170,6 +179,7 @@
       W.dagen.forEach((d, i) => rekenDag(p, p.dagen[d], i));
       rekenWeek(p);
     });
+    personen.sort((a, b) => a.naam.localeCompare(b.naam, 'nl'));
     W.personen = personen;
     W.akkoordVan = {};
     (W.akkoord || []).forEach((a) => { W.akkoordVan[voornaam(a.wie)] = a; });
@@ -433,7 +443,9 @@
     const per = {}, namen = [];
     const voeg = (naam) => { const sl = voornaam(naam); if (!sl || /^(eddie|martin)$/.test(sl)) return null; if (!per[sl]) { per[sl] = { sl, naam: String(naam).trim(), maand: {}, regels: [] }; namen.push(per[sl]); } return per[sl]; };
     const bijBm = {};
+    leerDubbel(V.medewerkers.map((m) => m.naam).concat(V.contract.map((c) => c.wie)));
     V.medewerkers.forEach((m) => { const p = voeg(m.naam); if (p && m.bmId) { bijBm[m.bmId] = p; p.bmId = m.bmId; } });
+    (V.teams || []).forEach((t) => { if (t.team && t.team !== 'ZZP' && t.team !== 'Inhuur') { const p = voeg(t.wie); if (p && !p.bmId) { p.bmId = t.mwId; bijBm[t.mwId] = p; } } });
     V.contract.forEach((c) => { const p = voeg(c.wie); if (p) p.c = c; });
     namen.forEach((p) => { if (!p.c) p.c = null; });
     if (jaar <= kj) {
@@ -496,7 +508,7 @@
     // Ziek melden door kantoor (na een telefoontje) en beter melden. Telt als ziek, niet van het verlof af.
     const namen = [];
     const zie = {};
-    V.medewerkers.concat(V.contract.map((c) => ({ naam: c.wie }))).forEach((m) => {
+    V.medewerkers.concat(V.contract.map((c) => ({ naam: c.wie })), (V.teams || []).filter((t) => t.team && t.team !== 'ZZP' && t.team !== 'Inhuur').map((t) => ({ naam: t.wie }))).forEach((m) => {
       const sl = voornaam(m.naam); if (!sl || zie[sl] || /^(eddie|martin)$/.test(sl)) return; zie[sl] = 1; namen.push(String(m.naam).trim());
     });
     namen.sort((x, y) => x.localeCompare(y));

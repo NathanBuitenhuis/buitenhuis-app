@@ -5,7 +5,7 @@ window.CONTROLE_DEMO = (function () {
     { naam: 'Jan', bmId: '1', rol: 'monteur' }, { naam: 'Piet', bmId: '2', rol: 'monteur' }, { naam: 'Kees', bmId: '3', rol: 'monteur' },
     { naam: 'Henk', bmId: '4', rol: 'monteur' }, { naam: 'Sanne', bmId: '5', rol: 'monteur' }, { naam: 'Tom', bmId: '6', rol: 'monteur' },
   ];
-  const TEAMS = MW.map((m, i) => ({ mwId: m.bmId, wie: m.naam, team: ['VT', 'VT', 'RT', 'RT', 'IT', ''][i] }));
+  const TEAMS = MW.map((m, i) => ({ mwId: m.bmId, wie: m.naam, team: ['VT', 'VT', 'RT', 'RT', 'IT', ''][i] })).concat([{ mwId: '7', wie: 'Anna', team: 'RT' }, { mwId: '8', wie: 'Bas', team: 'ZZP' }]);
   const THUIS = { Jan: 'Dorpsstraat 1, 7300 AA Apeldoorn', Piet: 'Kerkweg 12, 8160 AB Epe', Kees: 'Molenlaan 3, 6800 AC Arnhem', Henk: 'Beukenlaan 9, 7390 AD Twello', Sanne: 'Lindelaan 4, 7400 AE Deventer', Tom: 'Eikenweg 2, 3880 AF Putten' };
   const KLUS = [
     { nr: 'W-10001', klant: 'Vakantiepark De Zandheuvel', adres: 'Zandweg 10, 8160 ZZ Epe', plek: 'Vakantiepark De Zandheuvel' },
@@ -68,7 +68,8 @@ window.CONTROLE_DEMO = (function () {
     verlof.forEach((v) => { vm[maand + '|' + v.mwId] = (vm[maand + '|' + v.mwId] || 0) + 8; });
     return { ok: true, van, dagen, vandaag, medewerkers: MW, uren, werkbonnen, planning, verlof, verlofMaand: vm, ritten,
       rittenBijgewerkt: vandaag + ' 09:05', akkoord: akkoord.filter((a) => a.week === van), contract,
-      boekingen: boekingen.filter((b) => dagen.indexOf(b.datum) >= 0), teams: TEAMS };
+      boekingen: boekingen.filter((b) => dagen.indexOf(b.datum) >= 0), teams: TEAMS,
+      ziek: aanvragen.filter((x) => (x.status === 'ziek' || x.status === 'beter') && x.van <= dagen[6] && (!x.tot || x.tot >= dagen[0])) };
   }
 
   return async function (req) {
@@ -86,6 +87,15 @@ window.CONTROLE_DEMO = (function () {
       boekingen.push({ id: 'VB-' + Date.now(), datum: req.datum, wie: req.wie, uren: req.uren, soort: req.soort, opm: req.opm || '', door: 'Demo', tijd: '' }); return { ok: true };
     }
     if (req.actie === 'controleRecht') { recht = recht.filter((r) => !(r.jaar === req.jaar && r.wie === req.wie)); recht.push({ jaar: req.jaar, wie: req.wie, recht: req.recht }); return { ok: true }; }
+    if (req.actie === 'verlofControleZiek') {
+      if (aanvragen.some((x) => x.status === 'ziek' && x.wie === req.wie)) return { ok: false, fout: req.wie + ' staat al ziek gemeld.' };
+      aanvragen.push({ id: 'ZK-' + Date.now().toString(36), wie: req.wie, van: req.van, tot: '', uren: 0, soort: 'Ziek', opm: req.opm || '', status: 'ziek', door: 'Demo', reden: 'Gebeld naar kantoor' });
+      return { ok: true, aanvragen };
+    }
+    if (req.actie === 'verlofControleBeter') {
+      const a = aanvragen.find((x) => x.id === req.id); if (!a) return { ok: false, fout: 'Ziekmelding niet gevonden.' };
+      const d = new Date(req.weer); d.setDate(d.getDate() - 1); a.tot = iso(d) < a.van ? a.van : iso(d); a.status = 'beter'; return { ok: true, aanvragen };
+    }
     if (req.actie === 'verlofControleBesluit') {
       const a = aanvragen.find((x) => x.id === req.id); if (!a) return { ok: false, fout: 'Aanvraag niet gevonden.' };
       if (req.besluit === 'gezien') a.door = 'Demo'; else Object.assign(a, { status: req.besluit, door: 'Demo', reden: req.reden || '' }); return { ok: true, aanvragen };
