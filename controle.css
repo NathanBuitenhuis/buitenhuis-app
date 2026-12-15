@@ -122,3 +122,11 @@ table.verlof tr.uitklap td { text-align: left; background: #fafbfc; white-space:
 .vdetail label.breed { display: block; } .vdetail label.breed input { width: 100%; }
 .vdetail input, .vdetail select { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--lijn); border-radius: 6px; }
 .vdetail input[type=number] { width: 80px; }
+
+/* Verlofaanvragen uit de app */
+.aanvragen { background: #f7f2fb; border: 1px solid #e4d6ef; border-radius: 10px; padding: 10px 14px; margin: 12px 0 16px; }
+.aanvragen h3 { margin: 4px 0 8px; }
+.aanvragen .teller { display: inline-block; min-width: 20px; padding: 1px 7px; border-radius: 99px; background: var(--verlof); color: #fff; font-size: 13px; text-align: center; }
+.aanvragen td.acties { white-space: nowrap; text-align: right; }
+.aanvragen input.reden { width: 170px; }
+.aanvragen tr.gepland td { color: var(--zacht); }

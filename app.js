@@ -76,9 +76,9 @@
   window.addEventListener('beforeunload', (e) => { if (onderweg.some((x) => x.status === 'bezig')) { e.preventDefault(); e.returnValue = ''; } });
 
   /* ---------- schermen ---------- */
-  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan', 'Tekening', 'Uren'];
+  const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan', 'Tekening', 'Uren', 'Verlof'];
   /* Onderste balk = groepen. Werk en Kantoor hebben bovenaan een keuze tussen schermen. */
-  const GROEPEN = { Planning: ['Planning'], Werk: ['Geboekt', 'Opname', 'Keuring', 'Tekening', 'Lijst'], Uren: ['Uren'], Kantoor: ['Scan', 'Voorraad'] };
+  const GROEPEN = { Planning: ['Planning'], Werk: ['Geboekt', 'Opname', 'Keuring', 'Tekening', 'Lijst'], Uren: ['Uren', 'Verlof'], Kantoor: ['Scan', 'Voorraad'] };
   const GROEP_VAN = {};
   Object.keys(GROEPEN).forEach((g) => GROEPEN[g].forEach((t) => { GROEP_VAN[t] = g; }));
   const laatsteInGroep = {};
@@ -114,6 +114,7 @@
     if (naam === 'Scan' && window.SCAN) window.SCAN.open();
     if (naam === 'Tekening' && window.TEKENING) window.TEKENING.open();
     if (naam === 'Uren' && window.UREN) window.UREN.open();
+    if (naam === 'Verlof' && window.VERLOF) window.VERLOF.open();
     window.scrollTo(0, 0);
   }
 

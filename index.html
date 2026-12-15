@@ -33,6 +33,10 @@
       <button data-tab="Keuring">Keuring</button>
       <button data-tab="Tekening" id="tabTekening" hidden>Tekening</button>
     </div>
+    <div data-groep="Uren">
+      <button data-tab="Uren">Uren</button>
+      <button data-tab="Verlof">Verlof</button>
+    </div>
     <div data-groep="Kantoor">
       <button data-tab="Scan" id="tabScan" hidden>Scannen</button>
       <button data-tab="Voorraad" id="tabVoorraad" hidden>Voorraad</button>
@@ -368,6 +372,29 @@
     <p class="tip">Je uren gaan vanzelf naar je urenstaat in Bouwmakers. Uren van een werkbon staan er al bij; die hoef je niet nog een keer in te vullen.</p>
   </main>
 
+  <!-- Verlof -->
+  <main id="schermVerlof" class="scherm" hidden>
+    <div id="vlSaldo" class="vlsaldo"></div>
+    <section class="blok">
+      <h2>Verlof aanvragen</h2>
+      <div id="vlSoort" class="chips links"></div>
+      <div class="urtijden"><label class="klein-label">Eerste dag<input id="vlVan" type="date"></label><label class="klein-label">Laatste dag<input id="vlTot" type="date"></label></div>
+      <div id="vlManier" class="keus2">
+        <button class="keusknop klein" data-vlmanier="dag">Hele dag(en)</button>
+        <button class="keusknop klein" data-vlmanier="uren">Losse uren</button>
+      </div>
+      <div id="vlUrenBlok" hidden>
+        <div class="uren"><button class="stap groot" id="vlMin">−</button><div id="vlUren" class="urentekst">2 uur</div><button class="stap groot" id="vlPlus">+</button></div>
+      </div>
+      <p id="vlTotaal" class="urtotaal"></p>
+      <label class="klein-label">Opmerking (mag leeg)<input id="vlOpm" maxlength="200" placeholder="Bijvoorbeeld: weekje weg"></label>
+      <button id="vlVerstuur" class="hoofdknop">Aanvragen</button>
+    </section>
+    <h2>Mijn aanvragen</h2>
+    <div id="vlLijst"></div>
+    <p class="tip">Kantoor keurt je aanvraag goed of af. Goedgekeurd verlof zet kantoor in de planning.</p>
+  </main>
+
   <!-- Mijn bus -->
   <main id="schermBus" class="scherm" hidden>
     <h1 id="busKop">Mijn bus</h1>
@@ -586,6 +613,7 @@
   <script src="scan.js"></script>
   <script src="bouwtekening.js"></script>
   <script src="uren.js"></script>
+  <script src="verlof.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

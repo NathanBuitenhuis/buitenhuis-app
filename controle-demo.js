@@ -17,6 +17,11 @@ window.CONTROLE_DEMO = (function () {
   const p2 = (n) => String(n).padStart(2, '0');
   const t = (m) => p2(Math.floor(m / 60)) + ':' + p2(m % 60);
   const iso = (d) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+  const nu = new Date(), over = (n) => { const d = new Date(nu); d.setDate(d.getDate() + n); return iso(d); };
+  const aanvragen = [
+    { id: 'VA-demo1', tijd: iso(nu) + ' 08:10', wie: 'Piet', van: over(20), tot: over(24), uren: 40, soort: 'Vakantie', opm: 'Weekje weg', status: 'aangevraagd', door: '', reden: '', inPlanning: false },
+    { id: 'VA-demo2', tijd: iso(nu) + ' 07:55', wie: 'Kees', van: over(3), tot: over(3), uren: 2, soort: 'Dokter / tandarts', opm: '', status: 'aangevraagd', door: '', reden: '', inPlanning: false },
+  ];
   let akkoord = [], boekingen = [], recht = [], contract = [
     { wie: 'Jan', week: 40, maand: { 12: 16 } }, { wie: 'Piet', week: 40, maand: { 12: 8 } }, { wie: 'Kees', week: 32, maand: {} },
     { wie: 'Henk', week: 40, maand: { 12: 24 } }, { wie: 'Sanne', week: 36, maand: {} }, { wie: 'Tom', week: 40, maand: {} },
@@ -79,12 +84,16 @@ window.CONTROLE_DEMO = (function () {
       boekingen.push({ id: 'VB-' + Date.now(), datum: req.datum, wie: req.wie, uren: req.uren, soort: req.soort, opm: req.opm || '', door: 'Demo', tijd: '' }); return { ok: true };
     }
     if (req.actie === 'controleRecht') { recht = recht.filter((r) => !(r.jaar === req.jaar && r.wie === req.wie)); recht.push({ jaar: req.jaar, wie: req.wie, recht: req.recht }); return { ok: true }; }
+    if (req.actie === 'verlofControleBesluit') {
+      const a = aanvragen.find((x) => x.id === req.id); if (!a) return { ok: false, fout: 'Aanvraag niet gevonden.' };
+      Object.assign(a, { status: req.besluit, door: 'Demo', reden: req.reden || '' }); return { ok: true, aanvragen };
+    }
     if (req.actie === 'controleVerlofAlles') {
       const j = Number(iso(new Date()).slice(0, 4)) + 1;
       const verlof = [];
       MW.forEach((m, i) => { for (let d = 0; d < 5; d++) verlof.push({ datum: j + '-0' + (3 + i % 5) + '-1' + d, mwId: m.bmId, wie: m.naam, soort: d === 4 ? 'Ziek' : 'Vakantie', start: '08:00', eind: '17:00' }); });
       verlof.push({ datum: iso(new Date()).slice(0, 4) + '-12-28', mwId: '1', wie: 'Jan', soort: 'Vakantie', start: '08:00', eind: '17:00' });
-      return { ok: true, vandaag: iso(new Date()), medewerkers: MW, verlof, boekingen, recht, contract };
+      return { ok: true, vandaag: iso(new Date()), medewerkers: MW, verlof, boekingen, recht, contract, aanvragen };
     }
     return { ok: false, fout: 'Onbekend' };
   };

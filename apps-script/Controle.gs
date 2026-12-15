@@ -282,6 +282,7 @@ function controleVerlofAlles_() {
     boekingen: controleBoekingen_(),
     recht: controleLees_(CT.recht).map(function (r) { return { jaar: Number(r.Jaar) || 0, wie: String(r.Medewerker), recht: Number(String(r.Recht).replace(',', '.')) || 0, opm: String(r.Opmerking), door: String(r.Door) }; }),
     contract: controleContractLees_(),
+    aanvragen: typeof verlofAanvragenMetPlanning_ === 'function' ? verlofAanvragenMetPlanning_() : [], // Verlof.gs
   };
 }
 // Verlof met de hand bijboeken (bijv. tekort aan uren) of weer weghalen (zacht: Soort = 'weg').

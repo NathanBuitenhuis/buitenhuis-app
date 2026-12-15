@@ -39,6 +39,7 @@
   const formulieren = [];
   const scans = [];
   const uren = [];
+  const verlofAanvragen = [{ id: 'VA-demo0', wie: 'Piet', van: '2026-11-20', tot: '2026-11-20', uren: 8, soort: 'Vrije dag', opm: '', status: 'goedgekeurd', reden: '' }];
   let demoSync = '';
   let gasNr = 5346;
   const iso = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
@@ -245,6 +246,30 @@
       return { ok: true, van: van, vandaag: iso(0), melding: melding, soorten: ['Klus', 'Werkplaats', 'Reistijd', 'Overig'],
         regels: uren.filter((r) => r.wie === m.naam && r.status !== 'weg' && binnen(r.datum)),
         werkbonnen: werkbonnen.filter((b) => b.wie === m.naam && binnen(b.datum)).map((b) => ({ id: b.id, datum: b.datum, uren: b.uren, nr: b.nr, wo: b.wo, klant: b.klant, begin: b.begin })) };
+    }
+    if (req.actie === 'verlof' || req.actie === 'verlofAanvraag' || req.actie === 'verlofIntrekken') {
+      let melding = '';
+      const perDag = 8;
+      if (req.actie === 'verlofAanvraag') {
+        const x = req.aanvraag || {};
+        if (!x.van) return { ok: false, fout: 'Kies de dag(en).' };
+        const tot = x.tot || x.van;
+        let u = 0;
+        if (x.heleDag !== false) { for (let d = new Date(x.van + 'T12:00:00'); d <= new Date(tot + 'T12:00:00'); d.setDate(d.getDate() + 1)) if (d.getDay() % 6) u += perDag; }
+        else u = Number(x.uren) || 0;
+        if (!(u > 0)) return { ok: false, fout: 'In deze periode zitten geen werkdagen.' };
+        if (!verlofAanvragen.some((a) => a.id === x.id)) verlofAanvragen.push({ id: x.id, wie: m.naam, van: x.van, tot: tot, uren: u, soort: x.soort, opm: x.opm || '', status: 'aangevraagd', reden: '' });
+        melding = 'Verlof aangevraagd (' + String(u).replace('.', ',') + ' uur). Kantoor keurt het goed.';
+      }
+      if (req.actie === 'verlofIntrekken') {
+        const a = verlofAanvragen.find((y) => y.id === req.id);
+        if (!a || a.status !== 'aangevraagd') return { ok: false, fout: 'Deze aanvraag kan niet meer ingetrokken worden.' };
+        a.status = 'ingetrokken'; melding = 'Aanvraag ingetrokken';
+      }
+      const mijn = verlofAanvragen.filter((a) => a.wie === m.naam).sort((a, b) => (a.van < b.van ? 1 : -1));
+      const aangevraagd = mijn.filter((a) => a.status === 'aangevraagd').reduce((t, a) => t + a.uren, 0);
+      return { ok: true, vandaag: iso(0), melding: melding, urenPerDag: perDag, soorten: ['Vakantie', 'Vrije dag', 'Dokter / tandarts', 'Bijzonder verlof'], aanvragen: mijn,
+        saldo: { jaar: Number(iso(0).slice(0, 4)), vorig: 12, recht: 216, opgenomen: 152, gepland: 16, over: 60, aangevraagd: aangevraagd, onbekend: false } };
     }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);

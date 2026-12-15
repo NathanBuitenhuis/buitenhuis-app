@@ -410,6 +410,7 @@
         const p = per[voornaam(b.wie)]; if (!p || !p.c) return;
         const m = Number(b.datum.slice(5, 7)); p.maand[m] = (p.maand[m] || 0) + b.uren; p.opgenomen += b.uren; p.over -= b.uren;
       });
+      telAanvragen(jaar, per, false);
       return { jaar, kaartJaar: kj, rijen: namen.filter((p) => p.c) };
     }
     const vorige = kaartVan(jaar - 1), overVan = {};
@@ -429,12 +430,35 @@
       if (String(b.datum).slice(0, 4) !== String(jaar)) return;
       const p = plek(b.wie); if (p) p.regels.push({ datum: b.datum, uren: b.uren, soort: b.soort, bron: 'boeking', id: b.id, opm: b.opm, door: b.door });
     });
+    telAanvragen(jaar, per, true);
     namen.forEach((p) => {
       p.regels.sort((a, b) => a.datum.localeCompare(b.datum));
       p.regels.forEach((r) => { const m = Number(r.datum.slice(5, 7)); p.maand[m] = (p.maand[m] || 0) + r.uren; if (r.datum > V.vandaag) p.gepland += r.uren; else p.opgenomen += r.uren; });
       p.over = p.vorig + p.recht - p.opgenomen - p.gepland;
     });
     return { jaar, kaartJaar: kj, rijen: namen.filter((p) => p.c || p.regels.length) };
+  }
+  // Goedgekeurde verlofaanvragen uit de app die nog niet in de planning staan, tellen als gepland
+  // (zelfde regel als verlofSaldo_ in Verlof.gs). Staat het in de planning, dan telt de planning.
+  function telAanvragen(jaar, per, alsRegel) {
+    (V.aanvragen || []).forEach((a) => {
+      if (a.status !== 'goedgekeurd' || a.inPlanning || a.tot < V.vandaag || String(a.van).slice(0, 4) !== String(jaar)) return;
+      const p = per[voornaam(a.wie)]; if (!p) return;
+      if (alsRegel) p.regels.push({ datum: a.van, uren: a.uren, soort: a.soort + ' (aanvraag, nog niet in planning)', bron: 'aanvraag', opm: a.opm, door: a.door });
+      else if (p.c) { p.gepland += a.uren; p.over -= a.uren; }
+    });
+  }
+  function aanvraagHtml() {
+    const lijst = V.aanvragen || [];
+    const open = lijst.filter((a) => a.status === 'aangevraagd');
+    const nogPlannen = lijst.filter((a) => a.status === 'goedgekeurd' && !a.inPlanning && a.tot >= V.vandaag);
+    const periode = (a) => esc(kortDatum(a.van)) + (a.tot !== a.van ? ' t/m ' + esc(kortDatum(a.tot)) : '');
+    let h = '<div class="aanvragen"><h3>Verlofaanvragen uit de app' + (open.length ? ' <span class="teller">' + open.length + '</span>' : '') + '</h3>';
+    if (!open.length && !nogPlannen.length) return h + '<p class="zacht">Geen open aanvragen.</p></div>';
+    h += '<table class="lijst">' + open.map((a) => '<tr><td><b>' + esc(a.wie) + '</b></td><td>' + periode(a) + '</td><td>' + getal(a.uren) + ' u</td><td>' + esc(a.soort) + (a.opm ? '<div class="klein">' + esc(a.opm) + '</div>' : '') + '</td>' +
+      '<td class="acties"><input class="reden" data-reden="' + esc(a.id) + '" placeholder="Reden (mag leeg)"> <button class="hoofd" data-besluit="goedgekeurd" data-id="' + esc(a.id) + '">Goedkeuren</button> <button data-besluit="afgewezen" data-id="' + esc(a.id) + '">Afwijzen</button></td></tr>').join('') +
+      nogPlannen.map((a) => '<tr class="gepland"><td><b>' + esc(a.wie) + '</b></td><td>' + periode(a) + '</td><td>' + getal(a.uren) + ' u</td><td>' + esc(a.soort) + '</td><td class="klein">Goedgekeurd door ' + esc(String(a.door).split(' ')[0]) + '. Nog in de Bouwmakers-planning zetten.</td></tr>').join('') + '</table></div>';
+    return h;
   }
   async function laadVerlof() {
     const r = await api({ actie: 'controleVerlofAlles' });
@@ -452,6 +476,13 @@
     if (t.closest('[data-jaar]')) { vJaar += Number(t.closest('[data-jaar]').dataset.jaar); vGekozen = ''; tekenVerlof(); return; }
     const rij = t.closest('tr[data-sl]');
     if (rij && !t.closest('input,button')) { vGekozen = vGekozen === rij.dataset.sl ? '' : rij.dataset.sl; tekenVerlof(); return; }
+    if (t.dataset.besluit) {
+      const inv = document.querySelector('[data-reden="' + t.dataset.id + '"]');
+      const r = await api({ actie: 'verlofControleBesluit', id: t.dataset.id, besluit: t.dataset.besluit, reden: inv ? inv.value : '' });
+      if (!r.ok) { toast(r.fout || 'Opslaan lukte niet'); return; }
+      toast(t.dataset.besluit === 'goedgekeurd' ? 'Goedgekeurd. Zet het nog in de Bouwmakers-planning.' : 'Afgewezen');
+      await laadVerlof(); tekenVerlof(); return;
+    }
     if (t.id === 'vbBoek') {
       const r = await api({ actie: 'controleVerlofBoek', wie: t.dataset.wie, datum: $('vbDatum').value, uren: Number(String($('vbUren').value).replace(',', '.')), soort: $('vbSoort').value, opm: $('vbOpm').value });
       if (!r.ok) { toast(r.fout || 'Boeken lukte niet'); return; }
@@ -471,7 +502,7 @@
   function tekenVerlof() {
     const k = kaartVan(vJaar), kaart = vJaar <= k.kaartJaar;
     const bijgewerkt = V.contract.reduce((m, c) => (c.bijgewerkt > m ? c.bijgewerkt : m), '');
-    let h = '<div class="jaarnav"><button data-jaar="-1">‹</button><b>' + vJaar + '</b><button data-jaar="1">›</button></div>';
+    let h = aanvraagHtml() + '<div class="jaarnav"><button data-jaar="-1">‹</button><b>' + vJaar + '</b><button data-jaar="1">›</button></div>';
     if (!k.kaartJaar) h += '<p>Lees eerst één keer de verlofkaart in (Instellingen). Die is het beginpunt; daarna maakt de pagina de kaart zelf.</p>';
     else if (kaart) h += '<p class="zacht">' + (vJaar < k.kaartJaar ? 'Geen gegevens van ' + vJaar + '.' : 'Ingelezen verlofkaart ' + vJaar + (bijgewerkt ? ' (' + esc(bijgewerkt.slice(8, 10) + '-' + bijgewerkt.slice(5, 7)) + ')' : '') + '. Nog over = recht min opgenomen min geplande vakanties.') + '</p>';
     else h += '<p class="zacht">Deze kaart maakt de pagina zelf: verlof uit de Bouwmakers-planning (zonder ziek) en wat hier met de hand is geboekt. Klik op een naam voor de dagen, om iets bij te boeken of het recht aan te passen.</p>';
@@ -493,7 +524,7 @@
   function verlofDetail(p) {
     let h = '<div class="vdetail"><div><h3>Verlofdagen ' + vJaar + '</h3>';
     h += p.regels.length ? '<table class="lijst"><tr><th>Datum</th><th>Uren</th><th>Wat</th><th></th></tr>' + p.regels.map((r) => '<tr><td>' + esc(kortDatum(r.datum)) + (r.datum > V.vandaag ? ' <span class="klein">(gepland)</span>' : '') + '</td><td>' + getal(r.uren) + '</td><td>' + esc(r.soort) +
-      '<div class="klein">' + (r.bron === 'planning' ? 'uit de planning' : 'geboekt door ' + esc(String(r.door).split(' ')[0]) + (r.opm ? ': ' + esc(r.opm) : '')) + '</div></td><td>' + (r.id ? '<button data-weg="' + esc(r.id) + '">Weghalen</button>' : '') + '</td></tr>').join('') + '</table>' : '<p class="zacht">Nog geen verlof.</p>';
+      '<div class="klein">' + (r.bron === 'planning' ? 'uit de planning' : r.bron === 'aanvraag' ? 'aanvraag uit de app, goedgekeurd door ' + esc(String(r.door).split(' ')[0]) : 'geboekt door ' + esc(String(r.door).split(' ')[0]) + (r.opm ? ': ' + esc(r.opm) : '')) + '</div></td><td>' + (r.id ? '<button data-weg="' + esc(r.id) + '">Weghalen</button>' : '') + '</td></tr>').join('') + '</table>' : '<p class="zacht">Nog geen verlof.</p>';
     h += '</div><div><h3>Verlof bijboeken</h3><p class="klein">Voor verlof dat niet in de planning staat. Min-uren mag ook, om iets terug te geven.</p>' +
       '<label>Datum <input id="vbDatum" type="date" value="' + esc(V.vandaag.slice(0, 4) === String(vJaar) ? V.vandaag : vJaar + '-01-01') + '"></label> <label>Uren <input id="vbUren" type="number" step="0.25" value="8"></label> ' +
       '<label>Soort <select id="vbSoort"><option>Vakantie</option><option>Vrij</option><option>ADV</option><option>Bijzonder verlof</option><option>Tekort uren</option><option>Correctie</option></select></label>' +
