@@ -48,7 +48,7 @@
   /* ---------- schermen ---------- */
   const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan', 'Tekening'];
   /* Onderste balk = groepen. Werk en Kantoor hebben bovenaan een keuze tussen schermen. */
-  const GROEPEN = { Planning: ['Planning'], Werk: ['Lijst', 'Geboekt', 'Opname', 'Keuring'], Bus: ['Bus'], Kantoor: ['Scan', 'Tekening', 'Voorraad'] };
+  const GROEPEN = { Planning: ['Planning'], Werk: ['Geboekt', 'Opname', 'Keuring', 'Lijst'], Bus: ['Bus'], Kantoor: ['Scan', 'Tekening', 'Voorraad'] };
   const GROEP_VAN = {};
   Object.keys(GROEPEN).forEach((g) => GROEPEN[g].forEach((t) => { GROEP_VAN[t] = g; }));
   const laatsteInGroep = {};
@@ -57,18 +57,20 @@
     const keus = laatsteInGroep[g] && zichtbaar(laatsteInGroep[g]) ? laatsteInGroep[g] : GROEPEN[g].find(zichtbaar);
     if (keus) toon(keus);
   }
+  let huidig = '';
   function toon(naam, terug) {
     SCHERMEN.forEach((s) => { $('scherm' + s).hidden = s !== naam; });
     $('tabs').hidden = naam === 'Login';
     $('knopUit').hidden = naam === 'Login' || naam === 'Wo';
-    $('knopTerug').hidden = naam !== 'Wo';
-    $('kopWat').textContent = { Planning: 'Planning', Wo: 'Werkbon', Bus: 'Mijn bus', Beheer: 'Beheer', Login: 'Werkbonnen' }[naam] || GROEP_VAN[naam] || '';
+    $('knopTerug').hidden = naam !== 'Wo' && naam !== 'Lijst';
+    huidig = naam;
+    $('kopWat').textContent = { Planning: 'Planning', Wo: 'Werkbon', Lijst: 'Klus zoeken', Bus: 'Mijn bus', Beheer: 'Beheer', Login: 'Werkbonnen' }[naam] || GROEP_VAN[naam] || '';
     const groep = GROEP_VAN[naam];
     if (groep) {
-      laatsteInGroep[groep] = naam;
+      if (naam !== 'Lijst') laatsteInGroep[groep] = naam;
       document.querySelectorAll('.tabs button[data-groep]').forEach((b) => b.classList.toggle('actief', b.dataset.groep === groep));
     }
-    document.querySelectorAll('.subtabs button[data-tab]').forEach((b) => b.classList.toggle('actief', b.dataset.tab === naam));
+    document.querySelectorAll('.subtabs button[data-tab]').forEach((b) => b.classList.toggle('actief', b.dataset.tab === (naam === 'Lijst' ? 'Geboekt' : naam)));
     $('tabBeheer').classList.toggle('actief', naam === 'Beheer');
     if (naam === 'Beheer') document.querySelectorAll('.tabs button[data-groep]').forEach((b) => b.classList.remove('actief'));
     // Keuzeknoppen bovenaan alleen tonen als de groep meer dan één zichtbaar scherm heeft.
@@ -216,12 +218,12 @@
         '<span class="telling">' + y.items.length + (y.items.length === 1 ? ' klus' : ' klussen') + '</span></div>' +
         y.items.map((z) => regel(z.p, z.i)).join('') + '</section>';
     });
-    if (!totaal) html += '<div class="leeg">' + (lijst.length ? 'Op deze dag staat er niets in de planning. Kies hierboven een andere dag.' : 'Er staat deze week niets voor je in de planning. Staat je klus er niet bij? Zoek hem bij <b>Werk</b> › <b>Werkorders</b>.') + '</div>';
+    if (!totaal) html += '<div class="leeg">' + (lijst.length ? 'Op deze dag staat er niets in de planning. Kies hierboven een andere dag.' : 'Er staat deze week niets voor je in de planning. Staat je klus er niet bij? Zoek hem bij <b>Werk</b> › <b>Andere klus zoeken</b>.') + '</div>';
     $('planLijst').innerHTML = html;
   }
   function openPlan(i) {
     const p = data.planning[i];
-    if (!p || !p.wo) { toast('Hier hangt geen werkorder aan. Zoek de klus bij Werkorders.'); return; }
+    if (!p || !p.wo) { toast('Hier hangt geen werkorder aan. Zoek de klus via Werkbonnen › Andere klus zoeken.'); return; }
     const w = data.werkorders.find((x) => x.id === p.wo) || { id: p.wo, nr: p.nr, titel: '', klant: p.klant, adres: p.adres, plaats: '' };
     const duur = p.start && p.eind ? (Number(p.eind.slice(0, 2)) * 60 + Number(p.eind.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3))) / 60 : 0;
     openWo(w, { datum: p.datum, begin: p.start, uren: duur > 0 && duur <= 10 ? duur : 1, oms: p.oms });
@@ -1491,7 +1493,7 @@
     $('knopLogin').addEventListener('click', login);
     $('inPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
     $('knopUit').addEventListener('click', () => { wis(); data = null; if (window.BEHEER) window.BEHEER.uit(); toonLogin(); });
-    $('knopTerug').addEventListener('click', () => { stopLuisteren(); bewaarConcept(); toon(geschiedenis.filter((x) => x !== 'Wo').pop() || 'Planning'); });
+    $('knopTerug').addEventListener('click', () => { if (huidig === 'Lijst') { toon('Geboekt'); return; } stopLuisteren(); bewaarConcept(); toon(geschiedenis.filter((x) => x !== 'Wo').pop() || 'Planning'); });
     $('planLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
     $('dagStrip').addEventListener('click', (e) => { const b = e.target.closest('[data-dag]'); if (b) { planDag = b.dataset.dag; tekenPlanning(); } });
     $('bonKlussen').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
