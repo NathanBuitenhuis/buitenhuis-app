@@ -138,3 +138,19 @@ select.licht { background: #2b3035; border: 1px solid #4a5056; color: #e6e8ea; b
 body.afd #knopVerlof, body.afd #afdeling, body.afd button[data-tekort], body.afd .alleenKantoor { display: none !important; }
 #titelAfd { color: #f39a2b; }
 #knopZiek { display: none; } body.afd #knopZiek { display: inline-block; }
+/* Planning maken */
+.planlayout { display: flex; gap: 16px; align-items: flex-start; }
+.planlayout .tabelvak { flex: 1; }
+table.plan td.plcel { vertical-align: top; min-width: 150px; background: #fff; border-radius: 8px; padding: 6px; }
+.pl { border-left: 3px solid #2f80ed; background: #f2f7fe; border-radius: 6px; padding: 4px 6px; margin-bottom: 4px; cursor: pointer; font-size: 13px; }
+.pl:hover { background: #e4eefc; }
+.pl.nieuw { border-left-color: #f39a2b; background: #fff6ea; border: 1px dashed #f39a2b; }
+.pl.fout { border-color: #c0392b; background: #fdf1ef; }
+.pl.geraakt { opacity: .55; text-decoration: line-through; }
+.pl .wacht { color: #b86e00; text-decoration: none; }
+.plplus { width: 100%; border: 1px dashed #c9ced3; background: transparent; border-radius: 6px; color: #7a8086; cursor: pointer; padding: 2px 0; }
+.plplus:hover { border-color: #f39a2b; color: #f39a2b; }
+.planform { width: 280px; flex: none; position: sticky; top: 70px; }
+.planform label { display: block; margin: 6px 0; font-size: 13px; }
+.planform input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--lijn); border-radius: 6px; width: 100%; box-sizing: border-box; }
+.planform .knoppen { display: flex; gap: 6px; margin-top: 8px; }

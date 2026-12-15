@@ -74,8 +74,9 @@
 
   /* ---------- schermen ---------- */
   function scherm(n) {
-    ['Login', 'Week', 'Instel', 'Verlof'].forEach((s) => { $('scherm' + s).hidden = s !== n; });
-    $('weekNav').hidden = n !== 'Week'; $('kopRechts').hidden = n === 'Login';
+    ['Login', 'Week', 'Instel', 'Verlof', 'Plan'].forEach((s) => { $('scherm' + s).hidden = s !== n; });
+    $('weekNav').hidden = n !== 'Week' && n !== 'Plan';
+    if (n !== 'Plan') planOpen = false; $('kopRechts').hidden = n === 'Login';
   }
   function toonLogin(fout) { scherm('Login'); $('lFout').hidden = !fout; $('lFout').textContent = fout || ''; setTimeout(() => $('lNaam').focus(), 50); }
 
@@ -103,7 +104,7 @@
   $('afdeling').onchange = () => {
     AFD = $('afdeling').value;
     try { localStorage.setItem('bh_controle_afd', AFD); } catch (e) { /* niets */ }
-    if (!$('schermVerlof').hidden && V) tekenVerlof(); else if (W) tekenWeek();
+    if (!$('schermVerlof').hidden && V) tekenVerlof(); else if (planOpen && W) tekenPlan(); else if (W) tekenWeek();
   };
 
   async function laadWeek(v) {
@@ -114,7 +115,9 @@
     // Afdelingshoofd: de server stuurt alleen de eigen afdeling; verlof en verlofkaart zijn voor kantoor.
     document.body.classList.toggle('afd', !!W.afdeling);
     $('titelAfd').textContent = W.afdeling ? '· ' + W.afdeling : '';
-    reken(); scherm('Week'); tekenWeek();
+    reken();
+    if (planOpen) { scherm('Plan'); tekenPlan(); return; }
+    scherm('Week'); tekenWeek();
     if (gekozen && W.personen.find((p) => p.sl === gekozen.sl)) toonDetail(gekozen.sl, gekozen.datum); else $('detail').hidden = true;
   }
 
@@ -552,7 +555,7 @@
     if (!vJaar) vJaar = Number(V.vandaag.slice(0, 4));
     tekenVerlof(); scherm('Verlof');
   };
-  $('verlofTerug').onclick = () => { if (W && !W.opnieuw) { scherm('Week'); tekenWeek(); } else laadWeek(van || maandag(new Date())); };
+  $('verlofTerug').onclick = () => { planOpen = false; if (W && !W.opnieuw) { scherm('Week'); tekenWeek(); } else laadWeek(van || maandag(new Date())); };
   $('schermVerlof').addEventListener('click', async (e) => {
     const t = e.target;
     if (t.closest('[data-jaar]')) { vJaar += Number(t.closest('[data-jaar]').dataset.jaar); vGekozen = ''; tekenVerlof(); return; }
@@ -768,6 +771,107 @@
     }
     return uit;
   }
+
+  /* ---------- planning maken ----------
+   * Per collega per dag de klussen uit de Bouwmakers-planning, met wat hier nieuw gepland is erover heen.
+   * Nieuw / wijzigen / weghalen komt in het tabblad "Planning maken" en gaat via de iMac-sync naar Bouwmakers. */
+  let planOpen = false, WO = null, planKeus = null;
+  const planSleutel = (x) => [x.datum, x.start, x.mwId, x.wo].join('|');
+  async function laadWerkorders() {
+    if (WO) return WO;
+    const r = await api({ actie: 'controlePlanWerkorders' });
+    WO = r.ok ? r.werkorders || [] : [];
+    return WO;
+  }
+  const woTekst = (w) => [w.nr, w.klant, [w.adres, w.plaats].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+  function planCel(p, d) {
+    const bm = p.bmId ? String(p.bmId) : '';
+    const vanMij = (x) => (bm && String(x.mwId) === bm) || voornaam(x.wie) === p.sl;
+    const wacht = (W.planMaken || []).filter((x) => (x.status === 'nieuw' || x.status === 'fout') && vanMij(x));
+    const geraakt = {};
+    wacht.forEach((x) => { if (x.oud && x.soort !== 'nieuw') geraakt[planSleutel(x.oud)] = x; });
+    let h = '';
+    p.dagen[d].plan.slice().sort((a, b) => (min(a.start) || 0) - (min(b.start) || 0)).forEach((x) => {
+      const g = geraakt[planSleutel(Object.assign({ mwId: x.mwId || bm }, x))];
+      h += '<div class="pl' + (g ? ' geraakt' : '') + '" data-plbestaand="' + esc(JSON.stringify({ datum: d, start: x.start, eind: x.eind, mwId: x.mwId || bm, wo: x.wo || '', nr: x.nr, klant: x.klant })) + '">' +
+        '<b>' + esc(x.start) + '–' + esc(x.eind) + '</b> ' + esc(x.nr || '') + '<div class="klein">' + esc(x.klant || x.oms || '') + '</div>' +
+        (g ? '<div class="klein wacht">' + (g.soort === 'weg' ? 'wordt weggehaald' : 'wordt aangepast') + ' (wacht op sync)</div>' : '') + '</div>';
+    });
+    wacht.filter((x) => x.soort !== 'weg' && x.datum === d).forEach((x) => {
+      h += '<div class="pl nieuw' + (x.status === 'fout' ? ' fout' : '') + '" data-plwacht="' + esc(x.id) + '"><b>' + esc(x.start) + '–' + esc(x.eind) + '</b> ' + esc(x.nr) +
+        '<div class="klein">' + esc(x.klant) + '</div><div class="klein wacht">' + (x.status === 'fout' ? 'Lukte niet: ' + esc(x.melding) : 'nieuw, wacht op sync') + '</div></div>';
+    });
+    return h + '<button class="plplus" data-plnieuw="' + esc(p.sl) + '|' + d + '" title="Inplannen">+</button>';
+  }
+  function tekenPlan() {
+    $('weekTitel').textContent = 'Week ' + weekNr(van) + ' · ' + kortDatum(van) + ' – ' + kortDatum(plus(van, 6));
+    tekenAfdKeus(W.teams);
+    const dagen = W.dagen.slice(0, 5);
+    let h = '<thead><tr><th>Medewerker</th>' + dagen.map((d) => '<th class="dag' + (d === W.vandaag ? ' vandaag' : '') + '">' + DAGEN[W.dagen.indexOf(d)] + ' ' + kortDatum(d) + '</th>').join('') + '</tr></thead><tbody>';
+    W.personen.forEach((p) => {
+      if (!afdTelt(p.afd)) return;
+      h += '<tr><td class="naam">' + esc(p.naam) + '<div class="klein">' + esc(p.afd || '') + (p.bmId ? '' : ' · geen Bouwmakers-nr') + '</div></td>' +
+        dagen.map((d) => '<td class="plcel">' + planCel(p, d) + '</td>').join('') + '</tr>';
+    });
+    $('planTabel').innerHTML = h + '</tbody>';
+    tekenPlanForm();
+  }
+  function tekenPlanForm() {
+    const f = $('planForm');
+    if (!planKeus) { f.hidden = true; return; }
+    const k = planKeus, p = W.personen.find((x) => x.sl === k.sl);
+    const lijst = (WO || []).map((w) => '<option value="' + esc(woTekst(w)) + '"></option>').join('');
+    const huidig = k.wo ? (WO || []).find((w) => String(w.id) === String(k.wo)) : null;
+    f.hidden = false;
+    f.innerHTML = '<h3>' + (k.soort === 'nieuw' ? 'Inplannen' : k.soort === 'wacht' ? 'Nog niet in Bouwmakers' : 'Planning aanpassen') + ': ' + esc(p ? p.naam : '') + '</h3>' +
+      (k.soort === 'wacht' ? '<p class="klein">' + esc(k.start + '–' + k.eind + ' ' + (k.nr || '') + ' ' + (k.klant || '')) + '</p><div class="knoppen"><button id="plIntrek">Intrekken</button><button id="plSluit">Sluiten</button></div>'
+        : '<label>Dag <input type="date" id="plDatum" value="' + esc(k.datum) + '"></label>' +
+        '<label>Van <input type="time" id="plStart" step="900" value="' + esc(k.start || '07:30') + '"></label>' +
+        '<label>Tot <input type="time" id="plEind" step="900" value="' + esc(k.eind || '16:00') + '"></label>' +
+        '<label class="breed">Werkorder <input id="plWo" list="plWoLijst" placeholder="Zoek op nummer, klant of adres" value="' + esc(huidig ? woTekst(huidig) : (k.nr ? k.nr + (k.klant ? ' · ' + k.klant : '') : '')) + '"><datalist id="plWoLijst">' + lijst + '</datalist></label>' +
+        '<label class="breed">Opmerking <input id="plOpm" placeholder="Mag leeg"></label>' +
+        '<div class="knoppen"><button class="hoofd" id="plBewaar">' + (k.soort === 'nieuw' ? 'Inplannen' : 'Aanpassen') + '</button>' + (k.soort === 'wijzig' ? '<button id="plWeg">Weghalen</button>' : '') + '<button id="plSluit">Annuleren</button></div>' +
+        '<p class="klein zacht">Gaat bij de volgende sync van de iMac naar de Bouwmakers-planning.</p>');
+  }
+  $('knopPlan').onclick = async () => {
+    planOpen = true; planKeus = null;
+    if (!W) { await laadWeek(van || maandag(new Date())); return; }
+    scherm('Plan'); tekenPlan();
+    await laadWerkorders();
+  };
+  $('planTerug').onclick = () => { planOpen = false; planKeus = null; scherm('Week'); tekenWeek(); };
+  $('schermPlan').addEventListener('click', async (e) => {
+    const t = e.target;
+    const plusKnop = t.closest('[data-plnieuw]'), best = t.closest('[data-plbestaand]'), wacht = t.closest('[data-plwacht]');
+    if (plusKnop) { const [sl, d] = plusKnop.dataset.plnieuw.split('|'); planKeus = { soort: 'nieuw', sl, datum: d }; await laadWerkorders(); tekenPlanForm(); return; }
+    if (best) {
+      const x = JSON.parse(best.dataset.plbestaand), p = W.personen.find((q) => (q.bmId && String(q.bmId) === String(x.mwId)) || false) || W.personen.find((q) => q.dagen[x.datum] && q.dagen[x.datum].plan.some((y) => y.start === x.start && y.nr === x.nr));
+      planKeus = Object.assign({ soort: 'wijzig', sl: p ? p.sl : '', oud: x }, x); await laadWerkorders(); tekenPlanForm(); return;
+    }
+    if (wacht) { const x = (W.planMaken || []).find((y) => y.id === wacht.dataset.plwacht); const p = W.personen.find((q) => (q.bmId && String(q.bmId) === String(x.mwId)) || voornaam(x.wie) === q.sl); planKeus = Object.assign({}, x, { soort: 'wacht', sl: p ? p.sl : '' }); tekenPlanForm(); return; }
+    if (t.id === 'plSluit') { planKeus = null; tekenPlanForm(); return; }
+    if (t.id === 'plIntrek') {
+      const r = await api({ actie: 'controlePlanIntrekken', id: planKeus.id });
+      if (!r.ok) { toast(r.fout || 'Intrekken lukte niet'); return; }
+      toast('Ingetrokken'); planKeus = null; laadWeek(van); return;
+    }
+    if (t.id === 'plBewaar' || t.id === 'plWeg') {
+      const k = planKeus, p = W.personen.find((x) => x.sl === k.sl);
+      if (!p) { toast('Collega niet gevonden'); return; }
+      let wo = null;
+      if (t.id === 'plBewaar') {
+        const tekst = $('plWo').value.trim();
+        wo = (WO || []).find((w) => woTekst(w) === tekst) || (WO || []).find((w) => w.nr && tekst.indexOf(w.nr) === 0);
+        if (!wo) { toast('Kies een werkorder uit de lijst'); return; }
+      }
+      const r = await api({ actie: 'controlePlanBewaar', soort: t.id === 'plWeg' ? 'weg' : k.soort, wie: p.naam, mwId: p.bmId || (k.oud && k.oud.mwId) || '',
+        datum: t.id === 'plWeg' ? '' : $('plDatum').value, start: t.id === 'plWeg' ? '' : $('plStart').value, eind: t.id === 'plWeg' ? '' : $('plEind').value,
+        wo: wo ? wo.id : '', nr: wo ? wo.nr : '', klant: wo ? wo.klant : '', oud: k.oud || null, opm: t.id === 'plWeg' ? '' : $('plOpm').value });
+      if (!r.ok) { toast(r.fout || 'Bewaren lukte niet'); return; }
+      toast(t.id === 'plWeg' ? 'Wordt weggehaald bij de volgende sync' : 'Bewaard, gaat bij de volgende sync naar Bouwmakers');
+      planKeus = null; laadWeek(van); return;
+    }
+  });
 
   /* ---------- start ---------- */
   window.__controle = { leesXlsx, verlofkaart, reken: () => reken(), get W() { return W; } };

@@ -32,18 +32,21 @@ var CT = {
   contract: { naam: 'Contracturen', kop: ['Medewerker', 'Uren per week', 'jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec', 'Bijgewerkt', 'Recht', 'Vorig jaar', 'Vakanties gepland', 'Jaar', 'Ouderdom'] },
   boek: { naam: 'Verlofboekingen', kop: ['ID', 'Datum', 'Medewerker', 'Uren', 'Soort', 'Opmerking', 'Door', 'Tijd'] },
   teams: { naam: 'Afdelingen', kop: ['Medewerker ID', 'Medewerker', 'Afdeling', 'Bijgewerkt'] },
+  plan: { naam: 'Planning maken', kop: ['ID', 'Tijd', 'Door', 'Soort', 'Datum', 'Start', 'Eind', 'Medewerker ID', 'Medewerker', 'Werkorder ID', 'Werkorder', 'Klant', 'Oud', 'Opmerking', 'Status', 'Melding'] },
   recht: { naam: 'Verlofrecht', kop: ['Jaar', 'Medewerker', 'Recht', 'Opmerking', 'Door', 'Tijd'] },
 };
 
 /* ---------- sync (iMac) ---------- */
 function controleSyncActie_(req) {
-  if (!req || !req.sync || ['controleVerlof', 'controleRitten', 'controleTeams'].indexOf(req.actie) < 0) return null;
+  if (!req || !req.sync || ['controleVerlof', 'controleRitten', 'controleTeams', 'controlePlanNieuw', 'controlePlanGemarkeerd'].indexOf(req.actie) < 0) return null;
   var goed = PropertiesService.getScriptProperties().getProperty('SYNC_SLEUTEL');
   if (!goed || req.sync !== goed) { Utilities.sleep(1000); return { ok: false, fout: 'Geen toegang.' }; }
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
     if (req.actie === 'controleTeams') return controleTeamsBewaar_(req.rijen || []);
+    if (req.actie === 'controlePlanNieuw') return { ok: true, rijen: controlePlanLees_().filter(function (x) { return x.status === 'nieuw'; }) };
+    if (req.actie === 'controlePlanGemarkeerd') return controlePlanMarkeer_(req.resultaten || []);
     var van = String(req.van || ''), tot = String(req.tot || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(van) || !/^\d{4}-\d{2}-\d{2}$/.test(tot)) return { ok: false, fout: 'van/tot ontbreekt' };
     var nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm');
@@ -98,6 +101,16 @@ function controleActie_(req) {
         if (!controleInAfdeling_(req.wie, afd, wie)) return { ok: false, fout: 'Je kunt alleen uren van je eigen afdeling goedkeuren.' };
         return controleAkkoord_(req, wie);
       }
+      if (a === 'controlePlanWerkorders') return controlePlanWerkorders_();
+      if (a === 'controlePlanBewaar') {
+        if (!controleInAfdeling_(req.wie, afd, wie)) return { ok: false, fout: 'Je kunt alleen je eigen afdeling plannen.' };
+        return controlePlanBewaar_(req, wie);
+      }
+      if (a === 'controlePlanIntrekken') {
+        var pr = controlePlanLees_().filter(function (x) { return x.id === String(req.id || ''); })[0];
+        if (!pr || !controleInAfdeling_(pr.wie, afd, wie)) return { ok: false, fout: 'Je kunt alleen je eigen afdeling plannen.' };
+        return controlePlanIntrekken_(req, wie);
+      }
       return { ok: false, fout: 'Dit kan alleen kantoor (Nathan, Erik-Jan, Marie-Claire).' };
     }
     if (a === 'controleWeek') return controleWeek_(String(req.van || ''));
@@ -106,6 +119,9 @@ function controleActie_(req) {
     if (a === 'controleVerlofAlles') return controleVerlofAlles_();
     if (a === 'controleVerlofBoek') return controleVerlofBoek_(req, wie);
     if (a === 'controleRecht') return controleRecht_(req, wie);
+    if (a === 'controlePlanWerkorders') return controlePlanWerkorders_();
+    if (a === 'controlePlanBewaar') return controlePlanBewaar_(req, wie);
+    if (a === 'controlePlanIntrekken') return controlePlanIntrekken_(req, wie);
     return { ok: false, fout: 'Onbekende actie' };
   } catch (e) {
     console.error('Controle fout: ' + (e && e.stack || e));
@@ -154,7 +170,7 @@ function controleAlleenAfdeling_(w, afd, zelf) {
   if (!w || !w.ok) return w;
   var leden = controleAfdelingLeden_(afd, zelf);
   var mag = function (x) { return (x.mwId && leden.ids[String(x.mwId)]) || (x.bmId && leden.ids[String(x.bmId)]) || controleNaamIn_(x.wie || x.naam, leden); };
-  ['medewerkers', 'uren', 'werkbonnen', 'planning', 'verlof', 'ritten', 'akkoord', 'contract', 'boekingen', 'ziek'].forEach(function (k) { w[k] = (w[k] || []).filter(mag); });
+  ['medewerkers', 'uren', 'werkbonnen', 'planning', 'verlof', 'ritten', 'akkoord', 'contract', 'boekingen', 'ziek', 'planMaken'].forEach(function (k) { w[k] = (w[k] || []).filter(mag); });
   w.teams = (w.teams || []).filter(function (t) { return t.team === afd && mag(t); });
   var vm = {}; Object.keys(w.verlofMaand || {}).forEach(function (k) { if (leden.ids[k.split('|')[1]]) vm[k] = w.verlofMaand[k]; });
   w.verlofMaand = vm;
@@ -230,7 +246,7 @@ function controleWeek_(van) {
   (typeof planningRijen_ === 'function' ? planningRijen_() : []).forEach(function (o) {
     var d = urenIso_(o.Datum);
     if (!inWeek(d)) return;
-    planning.push({ datum: d, start: urenTijd_(o.Start), eind: urenTijd_(o.Eind), wie: String(o.Medewerker || ''), mwId: String(o['Medewerker ID'] || ''),
+    planning.push({ datum: d, start: urenTijd_(o.Start), eind: urenTijd_(o.Eind), wie: String(o.Medewerker || ''), mwId: String(o['Medewerker ID'] || ''), wo: String(o['Werkorder ID'] || ''),
       nr: String(o.Werkorder || ''), klant: String(o.Klant || ''), adres: String(o.Adres || ''), oms: String(o.Omschrijving || '').slice(0, 160) });
   });
 
@@ -261,6 +277,7 @@ function controleWeek_(van) {
 
   return { ok: true, van: van, dagen: dagen, vandaag: urenVandaag_(), medewerkers: medewerkers, boekingen: boekingen, uren: uren, werkbonnen: werkbonnen, planning: planning,
     verlof: verlof, verlofMaand: verlofMaand, ritten: ritten, rittenBijgewerkt: rittenTot, akkoord: akkoord, contract: contract, teams: controleTeams_(),
+    planMaken: controlePlanLees_().filter(function (x) { return inWeek(x.datum) || (x.oud && inWeek(x.oud.datum)); }),
     ziek: typeof verlofAanvragen_ === 'function' ? verlofAanvragen_().filter(function (a) {
       return (a.status === 'ziek' || a.status === 'beter') && a.van <= dagen[6] && (!a.tot || a.tot >= dagen[0]);
     }).map(function (a) { return { wie: a.wie, van: a.van, tot: a.tot, status: a.status }; }) : [] };
@@ -390,6 +407,84 @@ function controleRecht_(req, door) {
     var rng = sh.getRange(plek, 1, 1, rij.length); rng.setNumberFormat('@'); rng.setValues([rij]);
     return { ok: true };
   } finally { lock.releaseLock(); }
+}
+
+/* ---------- planning maken (gaat via de iMac-sync naar de Bouwmakers-planning) ----------
+ * Soort: nieuw (nieuwe regel), wijzig (bestaande regel andere tijd/werkorder), weg (bestaande regel weghalen).
+ * Oud = de regel zoals hij nu in Bouwmakers staat (datum, start, eind, mwId, wo); daarmee zoekt de sync hem op.
+ * Status: nieuw -> in Bouwmakers / fout (gezet door de sync), of ingetrokken (op de pagina). */
+function controlePlanLees_() {
+  return controleLees_(CT.plan).filter(function (r) { return r.ID; }).map(function (r) {
+    var oud = null; try { oud = r.Oud ? JSON.parse(r.Oud) : null; } catch (e) { oud = null; }
+    return { id: String(r.ID), tijd: String(r.Tijd), door: String(r.Door), soort: String(r.Soort), datum: String(r.Datum), start: String(r.Start), eind: String(r.Eind),
+      mwId: String(r['Medewerker ID']), wie: String(r.Medewerker), wo: String(r['Werkorder ID']), nr: String(r.Werkorder), klant: String(r.Klant), oud: oud,
+      opm: String(r.Opmerking), status: String(r.Status), melding: String(r.Melding) };
+  });
+}
+function controlePlanWerkorders_() {
+  var t = urenTabel_('Werkorders');
+  if (!t) return { ok: true, werkorders: [] };
+  var k = function (n) { return urenKol_(t.kop, n); };
+  var ii = k(['id', 'werkorder id', 'werkorderid']), ni = k(['nummer', 'nr', 'werkordernummer', 'werkorder nr', 'werkorder', 'code']),
+    ki = k(['klant', 'relatie', 'klantnaam']), ai = k(['adres']), pi = k(['plaats']), ti = k(['titel', 'omschrijving']);
+  var g = function (r, i) { return i >= 0 ? String(r[i] || '') : ''; };
+  return { ok: true, werkorders: t.rijen.filter(function (r) { return g(r, ii); }).map(function (r) {
+    return { id: g(r, ii), nr: g(r, ni), klant: g(r, ki), adres: g(r, ai), plaats: g(r, pi), titel: g(r, ti).slice(0, 80) };
+  }) };
+}
+function controlePlanBewaar_(req, door) {
+  var soort = ['nieuw', 'wijzig', 'weg'].indexOf(String(req.soort)) >= 0 ? String(req.soort) : '';
+  var datum = String(req.datum || ''), start = String(req.start || ''), eind = String(req.eind || '');
+  var tijd = /^\d{1,2}:\d{2}$/;
+  if (!soort) return { ok: false, fout: 'Onbekende soort.' };
+  if (!req.mwId) return { ok: false, fout: 'Deze collega heeft geen Bouwmakers-nummer.' };
+  if (soort !== 'weg') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(datum) || !tijd.test(start) || !tijd.test(eind) || eind <= start) return { ok: false, fout: 'Datum of tijden kloppen niet.' };
+    if (!req.wo) return { ok: false, fout: 'Kies een werkorder.' };
+  }
+  var oud = req.oud && typeof req.oud === 'object' ? { datum: String(req.oud.datum || ''), start: String(req.oud.start || ''), eind: String(req.oud.eind || ''), mwId: String(req.oud.mwId || ''), wo: String(req.oud.wo || '') } : null;
+  if (soort !== 'nieuw' && !oud) return { ok: false, fout: 'Oude regel ontbreekt.' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var nu = Utilities.formatDate(new Date(), urenTz_(), 'yyyy-MM-dd HH:mm');
+    var id = 'PL-' + Date.now().toString(36);
+    var rij = [id, nu, controleVeilig_(door), soort, soort === 'weg' ? oud.datum : datum, soort === 'weg' ? oud.start : start, soort === 'weg' ? oud.eind : eind,
+      String(req.mwId), controleVeilig_(String(req.wie || '')), String(req.wo || (oud && oud.wo) || ''), controleVeilig_(String(req.nr || '')), controleVeilig_(String(req.klant || '').slice(0, 120)),
+      oud ? JSON.stringify(oud) : '', controleVeilig_(String(req.opm || '').slice(0, 300)), 'nieuw', ''];
+    var sh = controleTab_(CT.plan), rng = sh.getRange(sh.getLastRow() + 1, 1, 1, rij.length);
+    rng.setNumberFormat('@'); rng.setValues([rij]);
+    return { ok: true, id: id };
+  } finally { lock.releaseLock(); }
+}
+// Nog niet gesynct? Dan kan de regel weer ingetrokken worden.
+function controlePlanIntrekken_(req, door) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = controleTab_(CT.plan), n = sh.getLastRow();
+    if (n < 2) return { ok: false, fout: 'Niet gevonden.' };
+    var w = sh.getRange(2, 1, n - 1, CT.plan.kop.length).getDisplayValues();
+    for (var i = 0; i < w.length; i++) {
+      if (w[i][0] !== String(req.id || '')) continue;
+      if (w[i][14] !== 'nieuw' && w[i][14] !== 'fout') return { ok: false, fout: 'Staat al in Bouwmakers. Pas het daar aan, of plan het opnieuw.' };
+      sh.getRange(i + 2, 15, 1, 2).setNumberFormat('@').setValues([['ingetrokken', 'Ingetrokken door ' + door]]);
+      return { ok: true };
+    }
+    return { ok: false, fout: 'Niet gevonden.' };
+  } finally { lock.releaseLock(); }
+}
+function controlePlanMarkeer_(resultaten) {
+  var sh = controleTab_(CT.plan), n = sh.getLastRow();
+  if (n < 2) return { ok: true, aantal: 0 };
+  var ids = sh.getRange(2, 1, n - 1, 1).getDisplayValues().map(function (r) { return r[0]; }), tel = 0;
+  resultaten.forEach(function (x) {
+    var i = ids.indexOf(String(x.id || ''));
+    if (i < 0) return;
+    sh.getRange(i + 2, 15, 1, 2).setNumberFormat('@').setValues([[x.ok ? 'in Bouwmakers' : 'fout', controleVeilig_(String(x.melding || '').slice(0, 300))]]);
+    tel++;
+  });
+  return { ok: true, aantal: tel };
 }
 
 /* ---------- hulp ---------- */

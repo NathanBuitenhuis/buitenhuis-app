@@ -21,6 +21,7 @@
   <div class="rechts" id="kopRechts" hidden>
     <span id="ritInfo" class="zacht"></span>
     <select id="afdeling" class="licht" title="Filter op afdeling" hidden></select>
+    <button id="knopPlan" class="licht">Planning</button>
     <button id="knopVerlof" class="licht">Verlof</button>
     <button id="knopZiek" class="licht">Verlof en ziek</button>
     <button id="knopInstel" class="licht">Instellingen</button>
@@ -49,6 +50,12 @@
     </div>
     <div class="tabelvak"><table id="weekTabel" class="week"></table></div>
     <aside id="detail" class="detail" hidden></aside>
+  </section>
+
+  <section id="schermPlan" class="planvak" hidden>
+    <div class="verlofkop"><h2>Planning maken</h2><button id="planTerug">← Terug naar de urencontrole</button></div>
+    <p class="zacht">Klik op + om iemand in te plannen, of op een klus om hem aan te passen of weg te halen. Het gaat bij de volgende sync van de iMac naar de Bouwmakers-planning.</p>
+    <div class="planlayout"><div class="tabelvak"><table id="planTabel" class="week plan"></table></div><aside id="planForm" class="detail planform" hidden></aside></div>
   </section>
 
   <section id="schermVerlof" class="verlofvak" hidden>
