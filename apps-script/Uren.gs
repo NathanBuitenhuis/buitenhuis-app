@@ -116,9 +116,13 @@ function urenOpslaan_(x, wie) {
   var opm = String(x.opm || '').slice(0, 300);
   var sh = urenTab_();
   var nu = new Date();
+  // De app maakt zelf het id bij een nieuwe regel (x.nieuw). Komt dezelfde regel twee keer binnen
+  // (slecht bereik, app probeert opnieuw), dan wordt hij bijgewerkt in plaats van dubbel gezet.
+  var eigenId = x.nieuw && /^U-[a-z0-9]{6,20}$/.test(String(x.id || '')) ? String(x.id) : '';
+  var gev = x.id ? urenRij_(sh, String(x.id)) : null;
   var rij = [x.id || '', nu, wie, datum, van, tot, pauze, uren, wo ? wo.id : '', wo ? wo.nr : '', wo ? wo.klant : '', soort, opm, 'nieuw', '', ''];
-  if (x.id) {
-    var gev = urenRij_(sh, String(x.id));
+  if (eigenId && gev && urenZelfde_(gev.waarden[UR.wie], wie) && gev.waarden[UR.status] !== 'nieuw') return { melding: 'Opgeslagen' }; // was al binnen en is verder
+  if (x.id && (!eigenId || gev)) {
     if (!gev || !urenZelfde_(gev.waarden[UR.wie], wie) || gev.waarden[UR.status] === 'weg') return { fout: 'Deze regel bestaat niet meer.' };
     if (gev.waarden[UR.status] === 'bezig') return { fout: 'Deze uren worden nu naar Bouwmakers gestuurd. Probeer het over een minuut nog eens.' };
     if (gev.waarden[UR.status] === 'in Bouwmakers') return { fout: 'Deze uren staan al in Bouwmakers. Vraag kantoor om het aan te passen.' };
@@ -126,7 +130,7 @@ function urenOpslaan_(x, wie) {
     sh.getRange(gev.rij, 1, 1, UREN_KOP.length).setValues([rij]);
     return { melding: 'Aangepast' };
   }
-  rij[UR.id] = 'U-' + nu.getTime().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+  rij[UR.id] = eigenId || 'U-' + nu.getTime().toString(36) + Math.floor(Math.random() * 1296).toString(36);
   // Datum/van/tot als tekst, anders maakt Sheets er een datum/tijd van (met rare tijdzone-minuten).
   var nieuw = sh.getLastRow() + 1;
   sh.getRange(nieuw, UR.datum + 1, 1, 3).setNumberFormat('@');

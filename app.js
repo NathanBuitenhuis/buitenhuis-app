@@ -112,6 +112,7 @@
     $('tabScan').hidden = !r.kantoor; $('tabTekening').hidden = !r.kantoor; $('knopScanOpen').hidden = !r.kantoor;
     $('tabKantoor').hidden = !r.kantoor;
     if (window.BEHEER) window.BEHEER.check(r.naam);
+    if (window.UREN) window.UREN.voorladen();
     tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); tekenKeuringen(); tekenKrMail(); if (r.kantoor) tekenVoorraad();
   }
 
