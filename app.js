@@ -31,7 +31,7 @@
         r = await res.json();
       }
       if (r && r.sleutel) schrijf(r.sleutel);
-      if (r && r.opnieuw) { wis(); toonLogin(r.fout); }
+      if (r && r.opnieuw) { wis(); try { localStorage.removeItem('bh_data'); } catch (e) { /* niets */ } toonLogin(r.fout); }
       return r;
     } catch (e) {
       return { ok: false, fout: 'Geen verbinding. Probeer het zo nog eens.' };
@@ -44,6 +44,36 @@
     el.textContent = t; el.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600);
   }
+
+  /* ---------- versturen op de achtergrond ---------- */
+  // De monteur hoeft niet te wachten op Google: het scherm gaat meteen verder en onderin staat
+  // een balkje "wordt verstuurd". Lukt het niet, dan blijft het staan met een knop Opnieuw.
+  const onderweg = [];
+  function tekenOnderweg() {
+    const el = $('onderweg');
+    el.hidden = !onderweg.length;
+    el.innerHTML = onderweg.map((x, i) => '<div class="ow ' + x.status + '">' +
+      (x.status === 'bezig' ? '<span class="owdraai"></span><span>' + esc(x.label) + ' wordt verstuurd…</span>'
+        : '<span>⚠ ' + esc(x.label) + ' niet verstuurd' + (x.fout ? ': ' + esc(x.fout) : '') + '</span><button data-owopnieuw="' + i + '">Opnieuw</button><button data-owweg="' + i + '" aria-label="Sluiten">×</button>') + '</div>').join('');
+  }
+  async function stuurItem(x) {
+    x.status = 'bezig'; tekenOnderweg();
+    const r = await api(x.req, true);
+    if (r && r.ok) {
+      onderweg.splice(onderweg.indexOf(x), 1); tekenOnderweg();
+      x.klaar(r);
+      toast('✔ ' + (r.melding || x.label + ' verstuurd'));
+    } else {
+      x.status = 'fout'; x.fout = (r && r.fout) || 'geen verbinding'; tekenOnderweg();
+      toast('⚠ ' + x.label + ' niet verstuurd. Tik onderin op Opnieuw.');
+    }
+  }
+  function achtergrond(label, req, klaar) {
+    const x = { label: label, req: req, klaar: klaar, status: 'bezig' };
+    onderweg.push(x);
+    stuurItem(x);
+  }
+  window.addEventListener('beforeunload', (e) => { if (onderweg.some((x) => x.status === 'bezig')) { e.preventDefault(); e.returnValue = ''; } });
 
   /* ---------- schermen ---------- */
   const SCHERMEN = ['Login', 'Planning', 'Lijst', 'Wo', 'Opname', 'Keuring', 'Bus', 'Geboekt', 'Voorraad', 'Beheer', 'Scan', 'Tekening', 'Uren'];
@@ -103,8 +133,11 @@
     aiCheck();
   }
 
+  const DATA_OPSLAG = 'bh_data';
   function verwerkData(r) {
     data = r;
+    // Laatste stand bewaren: dan opent de app de volgende keer meteen (verversen gaat op de achtergrond).
+    try { const k = Object.assign({}, r); delete k.sleutel; delete k.melding; delete k.fout; localStorage.setItem(DATA_OPSLAG, JSON.stringify(k)); } catch (e) { /* vol */ }
     $('hallo').textContent = 'Hoi ' + r.naam.split(' ')[0];
     $('busNaam').textContent = r.bus || 'geen bus';
     $('busNaam').hidden = !r.bus;
@@ -112,6 +145,7 @@
     $('tabScan').hidden = !r.kantoor; $('tabTekening').hidden = !r.kantoor; $('knopScanOpen').hidden = !r.kantoor;
     $('tabKantoor').hidden = !r.kantoor;
     if (window.BEHEER) window.BEHEER.check(r.naam);
+    if (window.UREN) window.UREN.voorladen();
     tekenPlanning(); tekenLijst(); tekenBus(); tekenGeboekt(); tekenOpnames(); tekenKeuringen(); tekenKrMail(); if (r.kantoor) tekenVoorraad();
   }
 
@@ -234,6 +268,7 @@
   const CONCEPT = 'bh_concept_';
   function openWo(w, plan) {
     if (typeof w === 'string') w = data.werkorders.find((x) => x.id === w);
+    if (w && onderweg.some((x) => x.status === 'bezig' && x.req.actie === 'werkbon' && x.req.werkorder === w.id)) { toast('De werkbon voor deze klus wordt nog verstuurd. Even geduld.'); return; }
     if (!w) return;
     wo = w; plan = plan || {};
     $('woNr').textContent = wo.nr;
@@ -325,16 +360,17 @@
     if (!(bon.uren > 0)) { toast('Vul in hoe lang je gewerkt hebt'); return; }
     if (regels.some((r) => !r.id)) { toast('Kies een artikel bij de rode regel, of haal hem weg'); return; }
     stopLuisteren();
-    const r = await api(metSleutel({
+    bewaarConcept();
+    const woId = wo.id;
+    achtergrond('Werkbon ' + (wo.nr || ''), metSleutel({
       actie: 'werkbon', werkorder: wo.id, datum: bon.datum, werk: werk, uren: bon.uren, begin: $('begin').value,
       regels: regels.filter((x) => x.id && Number(x.aantal) > 0), fotos: bon.fotos, klaar: bon.klaar,
       naamKlant: $('naamKlant').value.trim(), handtekening: bon.getekend ? $('teken').toDataURL('image/png') : '',
-    }));
-    if (!r.ok) { toast(r.fout); return; }
-    try { localStorage.removeItem(CONCEPT + wo.id); } catch (e) { /* niets */ }
-    verwerkData(r);
+    }), (r) => {
+      try { localStorage.removeItem(CONCEPT + woId); } catch (e) { /* niets */ }
+      verwerkData(r);
+    });
     toon('Planning');
-    toast('✔ ' + r.melding);
   }
 
   /* ---------- spraak ---------- */
@@ -728,18 +764,16 @@
       if (await opnameUitwerken(false)) { toast('Lees het even na en tik dan nog een keer op versturen'); $('opOms').scrollIntoView({ block: 'center' }); }
       return;
     }
-    const r = await api(metSleutel({
+    achtergrond('Opname ' + (op.wo ? op.wo.nr : op.klant.trim() || op.adres.trim()), metSleutel({
       actie: 'opname', werkorder: op.wie === 'wo' && op.wo ? op.wo.id : '', klant: op.klant.trim(), adres: op.adres.trim(), telefoon: op.tel.trim(),
       tekst: op.tekst.trim(), omschrijving: op.oms.trim(), regels: op.regels.filter((x) => Number(x.aantal) > 0 && (x.id || x.gezegd)),
       uren: op.uren, personen: op.personen, vragen: op.vragen, fotos: op.fotos,
-    }));
-    if (!r.ok) { toast(r.fout); return; }
+    }), (r) => verwerkData(r));
+    // Formulier meteen leeg voor de volgende opname; lukt versturen niet, dan staat hij onderin klaar met Opnieuw.
     try { localStorage.removeItem(OPNAME); } catch (e) { /* niets */ }
-    verwerkData(r);
     laadOpname();
     $('knopOpUitwerken').textContent = '✨ Uitwerken';
     window.scrollTo(0, 0);
-    toast('✔ ' + r.melding);
   }
 
   function tekenOpnames() {
@@ -1493,7 +1527,7 @@
   function koppel() {
     $('knopLogin').addEventListener('click', login);
     $('inPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
-    $('knopUit').addEventListener('click', () => { wis(); data = null; if (window.BEHEER) window.BEHEER.uit(); toonLogin(); });
+    $('knopUit').addEventListener('click', () => { wis(); data = null; try { localStorage.removeItem(DATA_OPSLAG); } catch (e) { /* niets */ } if (window.BEHEER) window.BEHEER.uit(); toonLogin(); });
     $('knopTerug').addEventListener('click', () => { if (huidig === 'Lijst') { toon('Geboekt'); return; } stopLuisteren(); bewaarConcept(); toon(geschiedenis.filter((x) => x !== 'Wo').pop() || 'Planning'); });
     $('planLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) openPlan(Number(b.dataset.plan)); });
     $('dagStrip').addEventListener('click', (e) => { const b = e.target.closest('[data-dag]'); if (b) { planDag = b.dataset.dag; tekenPlanning(); } });
@@ -1541,6 +1575,11 @@
     koppelOpname();
     koppelKeuring();
     koppelFormulieren();
+    $('onderweg').addEventListener('click', (e) => {
+      const a = e.target.closest('[data-owopnieuw]'), w = e.target.closest('[data-owweg]');
+      if (a) stuurItem(onderweg[Number(a.dataset.owopnieuw)]);
+      if (w) { onderweg.splice(Number(w.dataset.owweg), 1); tekenOnderweg(); }
+    });
     $('vensterDicht').addEventListener('click', () => { $('venster').hidden = true; });
     $('vensterZoek').addEventListener('input', zoekVenster);
     $('vensterLijst').addEventListener('click', (e) => { const b = e.target.closest('[data-kies]'); if (b) kies(JSON.parse(b.dataset.kies)); });
@@ -1591,10 +1630,18 @@
     koppel();
     if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
     if (!lees()) { toonLogin(); return; }
-    const r = await api(metSleutel({ actie: 'data' }));
-    if (!r.ok) { if (!r.opnieuw) toonLogin(r.fout); return; }
+    let bewaard = null;
+    try { bewaard = JSON.parse(localStorage.getItem(DATA_OPSLAG)); } catch (e) { /* niets */ }
+    if (bewaard && bewaard.naam) { verwerkData(bewaard); toon('Planning'); }
+    const r = await api(metSleutel({ actie: 'data' }), !!bewaard);
+    if (!r.ok) {
+      if (r.opnieuw) return;
+      if (!bewaard) toonLogin(r.fout); else toast('Geen verbinding: je ziet de laatste stand');
+      return;
+    }
+    const op = huidig;
     verwerkData(r);
-    toon('Planning');
+    if (!bewaard) toon('Planning'); else if (op === 'Planning') tekenPlanning();
     aiCheck();
   }
   start();
