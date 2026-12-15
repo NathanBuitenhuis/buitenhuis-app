@@ -99,7 +99,13 @@
       if (!per[sl]) { per[sl] = Object.assign({ sl: sl, naam: String(naam).trim(), bmId: '', rol: '', dagen: {} }, extra || {}); personen.push(per[sl]); }
       return per[sl];
     };
-    (W.medewerkers || []).forEach((m) => voeg(m.naam, { bmId: m.bmId, rol: m.rol, bus: m.bus }));
+    // Iedereen: medewerkers uit de app, collega's van de verlofkaart en wie er in de planning/uren/ritten staat.
+    // Behalve de zzp'ers (geen urencontrole en geen verlof).
+    const ZZP = /^(eddie|martin)$/;
+    const voegMw = (naam, extra) => (ZZP.test(voornaam(naam)) ? null : voeg(naam, extra));
+    (W.medewerkers || []).forEach((m) => voegMw(m.naam, { bmId: m.bmId, rol: m.rol, bus: m.bus }));
+    (W.contract || []).forEach((c) => voegMw(c.wie));
+    [W.uren, W.werkbonnen, W.planning, W.verlof, W.ritten].forEach((l) => (l || []).forEach((x) => { if (x.wie) voegMw(x.wie); }));
     const bijBm = {};
     personen.forEach((p) => { if (p.bmId) bijBm[String(p.bmId)] = p; });
     const vind = (wie, mwId) => (mwId && bijBm[String(mwId)]) || per[voornaam(wie)] || null;
@@ -238,9 +244,7 @@
     let h = '<thead><tr><th>Medewerker</th>' + toonDagen.map((d) => '<th class="dag' + (d === W.vandaag ? ' vandaag' : '') + '">' + DAGEN[W.dagen.indexOf(d)] + ' ' + kortDatum(d) + '</th>').join('') + '<th>Week</th><th>Akkoord</th></tr></thead><tbody>';
     W.personen.forEach((p) => {
       const akk = W.akkoordVan[p.sl];
-      const leeg = !p.totaal && !p.verlofTot && !p.heeftBus;
-      if (alleen && (!p.ergste || (akk && akk.status === 'akkoord'))) return;
-      if (leeg && !p.contract && /beheer|kantoor/i.test(p.rol)) return; // kantoor zonder uren en zonder bus: niet tonen
+            if (alleen && (!p.ergste || (akk && akk.status === 'akkoord'))) return;
       h += '<tr class="' + (akk && akk.status === 'akkoord' ? 'akkoord' : '') + '"><td class="naam" data-p="' + p.sl + '">' + esc(p.naam) +
         '<div class="klein">' + (p.contract && p.contract.week ? getal(p.contract.week) + ' u/week' : 'contract onbekend') + (p.heeftBus ? ' · bus' : '') + '</div></td>';
       toonDagen.forEach((d) => {
