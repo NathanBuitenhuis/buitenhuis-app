@@ -166,7 +166,12 @@ window.BuitenhuisSync = (function () {
     };
     const r = await $.post('/stockbookings/saveaction', body);
     const d = typeof r === 'string' ? (function () { try { return JSON.parse(r); } catch (e) { return { raw: r.slice(0, 200) }; } })() : r;
-    return { ok: !!(d && (d.success || d.id || d.status === 'success')), vrd: body.document_number, antwoord: d };
+    let ok = !!(d && (d.success || d.id || d.status === 'success'));
+    // Bouwmakers geeft na opslaan vaak gewoon de HTML-pagina terug; kijk dan of de boeking echt bestaat.
+    if (!ok) {
+      try { ok = (await grid('stockbookings_index')).some((x) => String(x.document_number) === String(body.document_number)); } catch (e) { /* blijft fout */ }
+    }
+    return { ok: ok, vrd: body.document_number, antwoord: d };
   }
 
   /* ---------- werkbonnen terug naar Bouwmakers ---------- */
