@@ -118,8 +118,16 @@ window.BuitenhuisSync = (function () {
 
   // Assortiment: alles wat het afgelopen anderhalf jaar op werkorders is geboekt + artikelen "Toon in app"
   // + eigen IT/RT/VT-codes. Zo blijft de lijst klein genoeg voor de AI.
+  // Inkoopgegevens per artikel (eenheid, prijs, leverancier) voor de voorraadboeking, gevuld door artikelen().
+  const artikelInfo = {};
   async function artikelen(geboekteIds) {
     const alle = await grid('calculations_materialfile_materialfile');
+    alle.forEach((a) => {
+      artikelInfo[String(a.materialfile_id)] = {
+        unit: a.order_unit || a.unit || '', prijs: Number(a.net_price_per_order_unit || a.calc_net_price || a.net_price || 0),
+        relation_id: a.relation_id || '', supplier_article_number: a.supplier_article_number || '',
+      };
+    });
     const gewenst = new Set((geboekteIds || []).map(String));
     return alle.filter((a) => gewenst.has(String(a.materialfile_id)) || String(a.show_in_app) === '1' || /^(IT|RT|VT)/i.test(a.own_article_number || ''))
       .map((a) => ({
@@ -143,6 +151,15 @@ window.BuitenhuisSync = (function () {
       work_order_id: String(woId), materialfile_id: String(r.mat), description: r.oms, qty: r.aantal,
       unit_type: 'order', cost_category_id: '7', notes: 'App: ' + r.wie + (r.bus ? ' (' + r.bus + ')' : ''),
     }));
+    // Eenheid, inkoopprijs en leverancier meegeven zoals Bouwmakers dat zelf doet; anders staat de regel op 0 euro.
+    lines.forEach((l, i) => {
+      const info = artikelInfo[String(regels[i].mat)];
+      if (!info) return;
+      if (info.unit) l.unit = String(info.unit);
+      if (info.prijs) { l.price = info.prijs.toFixed(4); l.amount = (info.prijs * Number(regels[i].aantal || 0)).toFixed(2); }
+      if (info.relation_id) l.relation_id = String(info.relation_id);
+      if (info.supplier_article_number) l.supplier_article_number = info.supplier_article_number;
+    });
     const body = {
       id: '', is_grid: '1', general_journal: 'VOORRAAD', document_number: await nieuwNummer(), date: datum,
       lines: JSON.stringify(lines), additional_post_data: '', current_tab: '', current_sub_tab: '',
