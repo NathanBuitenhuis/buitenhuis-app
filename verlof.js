@@ -72,10 +72,9 @@
     tekenLijst();
   }
 
-  // Ziekmelden gaat bewust NIET via de app (Nathan 15-12): echt even bellen met kantoor.
+  // Ziekmelden gaat bewust NIET via de app (Nathan 15-12): echt even bellen met je leidinggevende (alleen tekst, geen belknop).
   function tekenZiek() {
-    $('vlZiek').innerHTML = '<b>Ziek?</b> <span class="klein">Bel het kantoor, dan weten ze het meteen.</span>' +
-      '<a class="hoofdknop rood" href="tel:+31555061492">Bel kantoor (055 506 14 92)</a>';
+    $('vlZiek').innerHTML = '<p class="vlziektekst">Ziek? Bel je leidinggevende.</p>';
   }
 
   function tekenSaldo() {

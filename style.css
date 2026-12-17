@@ -346,3 +346,4 @@ body.scgeenscroll { overflow: hidden; }
 .tweede.rood { color: var(--rood); border-color: var(--rood); }
 .vlziek a.hoofdknop { display: block; text-align: center; text-decoration: none; margin-top: 10px; }
 .hoofdknop.rood { background: var(--rood); }
+.vlziektekst { color: var(--rood); font-weight: 700; font-size: 18px; margin: 0; text-align: center; }
