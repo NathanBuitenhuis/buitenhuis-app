@@ -8,6 +8,8 @@
  *        in de app op "Nu syncen" drukte; zo ja meteen syncen (scans, en werkbonnen als BuitenhuisSync
  *        ook in dit tabblad geladen is). Stoppen: BuitenhuisScanSync.stop()
  *        Is BuitenhuisSync geladen, dan ook elke 5 minuten de planning (voor de beamer); planningMinuten: 0 = uit.
+ *        Is BuitenhuisAanmaningen geladen en aanmaningen: { versturen: false|true } meegegeven, dan elke 2 minuten
+ *        de herinneringen/aanmaningen (lijst maken, goedgekeurde versturen; zie aanmaningen-sync.js).
  *
  * Per scan: de pdf bij de werkorder (Bestanden) + een notitie met wat de app las, daarna status
  * 'in Bouwmakers' in de Sheet. Er gaat niets naar klanten; er wordt geen offerte gemaakt.
@@ -161,6 +163,8 @@
       if (/\/login/.test(bm.url) || !bm.ok) { console.warn('[scan-sync] Bouwmakers uitgelogd, wacht'); return; }
       // Planning voor de beamer: elke paar minuten (werkdagen 06:30-18:00) kijken of Bouwmakers iets veranderde.
       await planningCheck();
+      // Herinneringen/aanmaningen (aanmaningen-sync.js): elke 2 minuten op werkdagen 07:00-18:00.
+      await aanmaningCheck();
       const v = await server({ actie: 'syncVraag' });
       if (v.nu) {
         console.log('[scan-sync] Nu syncen gevraagd door ' + v.door);
@@ -184,6 +188,15 @@
       const r = await window.BuitenhuisSync.planningSnel({ endpoint: opties.endpoint, syncSleutel: opties.syncSleutel });
       if (r.verstuurd) console.log('[scan-sync] planning bijgewerkt (' + r.regels + ' regels)');
     } catch (e) { console.warn('[scan-sync] planning: ' + e.message); }
+  }
+  let aanmaningLaatst = 0;
+  async function aanmaningCheck() {
+    if (!opties.aanmaningen || !window.BuitenhuisAanmaningen) return;
+    const d = new Date(), t = d.getHours() * 60 + d.getMinutes();
+    if (d.getDay() === 0 || d.getDay() === 6 || t < 420 || t > 1080) return;
+    if (Date.now() - aanmaningLaatst < 115000) return;
+    aanmaningLaatst = Date.now();
+    await window.BuitenhuisAanmaningen.tik(Object.assign({ endpoint: opties.endpoint, syncSleutel: opties.syncSleutel }, opties.aanmaningen));
   }
   function wacht(o) {
     o = Object.assign({ endpoint: '', syncSleutel: localStorage.getItem('bh_sync') }, o || {});
