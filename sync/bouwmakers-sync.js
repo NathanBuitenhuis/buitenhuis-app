@@ -354,6 +354,55 @@ window.BuitenhuisSync = (function () {
   /* ---------- uren uit de tab Uren naar Bouwmakers ---------- */
   // Regels die de monteur zelf in de app schreef (tabblad Uren). Werkbon-uren gaan via de werkbon hierboven.
   // urenTerug: false = alleen laten zien (proef), true = echt op de urenstaat zetten.
+  // Planning die op de urencontrole-pagina is gemaakt (tab "Planning maken") in de Bouwmakers resource planning zetten.
+  // planningTerug: false (standaard) = proef, alleen laten zien wat er zou gebeuren.
+  // Zelfde aanroepen als de planning-pagina van Bouwmakers zelf: resources/updateresource (nieuw: resource_id leeg) en resources/deleteresource.
+  async function planRegelZoek(x) {
+    const o = x.oud || {};
+    const d = String(o.datum || '').replace(/-/g, '_');
+    const r = await $.ajax({ url: '/resources/get_schedule_data', type: 'post', dataType: 'json', data: { start_date: d, end_date: d, only_if_needs_update: 0 } });
+    const hit = (r.employees || []).filter((e) => e.element_type === 'project' && e.resource === 'employee-' + o.mwId && String(e.start || '').slice(0, 10) === o.datum &&
+      String(e.start).slice(11, 16) === o.start && (!o.wo || String(e.work_order_id || '') === String(o.wo)));
+    return hit.length === 1 ? hit[0] : null;
+  }
+  async function planningTerug(cfg, wos) {
+    const { rijen } = await naarApp(cfg, { actie: 'controlePlanNieuw' });
+    if (!rijen || !rijen.length) return [];
+    const projectVan = {}; (wos || []).forEach((w) => { projectVan[String(w.id)] = String(w.project || ''); });
+    const groepVan = {}; (await grid('employees_index')).forEach((m) => { groepVan[String(m.employee_id)] = String(m.default_employee_group || ''); });
+    const uit = [];
+    for (const x of rijen) {
+      const wat = x.soort + ' ' + x.wie + ' ' + x.datum + ' ' + x.start + '-' + x.eind + ' ' + (x.nr || '');
+      try {
+        let bestaand = null;
+        if (x.soort !== 'nieuw') {
+          bestaand = await planRegelZoek(x);
+          if (!bestaand) { uit.push({ id: x.id, ok: false, proef: !cfg.planningTerug, melding: 'Planning ' + wat + ': regel niet (of dubbel) gevonden in Bouwmakers' }); continue; }
+        }
+        const project = projectVan[String(x.wo)] || (bestaand && String(bestaand.work_order_id) === String(x.wo) ? String(bestaand.element_id) : '');
+        if (x.soort !== 'weg' && !project) { uit.push({ id: x.id, ok: false, proef: !cfg.planningTerug, melding: 'Planning ' + wat + ': project van de werkorder niet gevonden (werkorder niet open?)' }); continue; }
+        if (!cfg.planningTerug) { uit.push({ id: x.id, ok: true, proef: true, melding: 'Planning (proef, niet opgeslagen): ' + wat + (bestaand ? ' [regel ' + bestaand.resource_id + ']' : '') }); continue; }
+        let res;
+        if (x.soort === 'weg') {
+          res = await $.ajax({ url: '/resources/deleteresource', type: 'post', dataType: 'json',
+            data: { id: bestaand.resource_id, element_type: 'project', element_id: bestaand.element_id, user_id: x.mwId, user_type: 'employee' } });
+        } else {
+          const d = x.datum.replace(/-/g, '_');
+          res = await $.ajax({ url: '/resources/updateresource', type: 'post', dataType: 'json', data: {
+            resource_id: bestaand ? bestaand.resource_id : '', start_date: d, end_date: d, start_time: x.start, end_time: x.eind,
+            user_id: x.mwId, user_type: 'employee', resource_email: 0, description: bestaand ? bestaand.description || '' : (x.opm || ''), text: '',
+            element_type: 'project', element_id: project, split_days: true, employee_group: groepVan[String(x.mwId)] || (bestaand ? bestaand.employee_group : ''),
+            connect_id: '', reset_connect_id: 'false', work_order_id: x.wo } });
+        }
+        const ok = !!(res && (res.success === true || res.success === 'true'));
+        uit.push({ id: x.id, ok, melding: ok ? 'In Bouwmakers gezet' : 'Bouwmakers zei nee: ' + JSON.stringify(res).slice(0, 150) });
+      } catch (e) { uit.push({ id: x.id, ok: false, proef: !cfg.planningTerug, melding: 'Planning ' + wat + ': ' + e.message }); }
+    }
+    const echt = uit.filter((r) => !r.proef);
+    if (echt.length) await naarApp(cfg, { actie: 'controlePlanGemarkeerd', resultaten: echt });
+    return uit;
+  }
+
   async function urenTerug(cfg) {
     if (!(navigator.locks && navigator.locks.request)) return urenTerugNu(cfg);
     return navigator.locks.request('bh-uren', { ifAvailable: true }, async (slot) => {
@@ -462,6 +511,11 @@ window.BuitenhuisSync = (function () {
     // 4. werkbonnen terug naar Bouwmakers (werkbonnenTerug: false = alleen laten zien)
     (await werkbonnenTerug(cfg)).forEach((r) => log.push(r.proef ? r.melding : 'Werkbon ' + r.id + ': ' + r.melding));
 
+    // 4b. planning van de urencontrole-pagina (planningTerug: false = alleen laten zien)
+    try {
+      (await planningTerug(cfg, wos)).forEach((r) => log.push(r.proef ? r.melding : 'Planning ' + r.id + ': ' + r.melding));
+    } catch (e) { log.push('Planning: ' + e.message); } // bijv. Controle.gs nog zonder planning
+
     // 5. uren uit de tab Uren (urenTerug: false = alleen laten zien)
     try {
       (await urenTerug(cfg)).forEach((r) => log.push(r.proef ? r.melding : 'Uren ' + r.id + ': ' + r.melding));
@@ -469,5 +523,5 @@ window.BuitenhuisSync = (function () {
     return log;
   }
 
-  return { run, planningSnel, werkorders, planning, verlof, teams, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
+  return { run, planningSnel, planningTerug, werkorders, planning, verlof, teams, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
 })();
