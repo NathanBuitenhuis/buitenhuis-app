@@ -39,7 +39,7 @@ window.CONTROLE_DEMO = (function () {
       dagen.slice(0, 5).forEach((d, di) => {
         if (d > vandaag) { const k = KLUS[(mi + di) % KLUS.length]; planning.push({ datum: d, start: '08:00', eind: '16:30', wie: m.naam, mwId: m.bmId, wo: k.nr.slice(2), nr: k.nr, klant: k.klant, adres: k.adres }); return; }
         const zaad = (mi * 7 + di * 3) % 11;
-        const k = KLUS[(mi + di) % KLUS.length];
+        const k = KLUS[(mi + di - (m.naam === 'Tom' && di === 2 ? 1 : 0)) % KLUS.length]; // Tom rijdt woensdag mee met de collega voor hem
         if (m.naam === 'Henk' && di === 1) { verlof.push({ datum: d, mwId: m.bmId, wie: m.naam, soort: 'Vakantie', start: '08:00', eind: '17:00' }); return; }
         if (m.naam === 'Kees' && di === 4) return; // vrije dag (32 uur)
         planning.push({ datum: d, start: '08:00', eind: '16:30', wie: m.naam, mwId: m.bmId, wo: k.nr.slice(2), nr: k.nr, klant: k.klant, adres: k.adres });

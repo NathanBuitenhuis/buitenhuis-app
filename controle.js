@@ -185,6 +185,9 @@
       const thuis = Object.keys(tel).sort((a, b) => tel[b] - tel[a])[0] || '';
       p.thuis = thuis && tel[thuis] >= 2 ? thuis : '';
       p.heeftBus = W.dagen.some((d) => p.dagen[d].ritten.length);
+    });
+    meerijden(personen);
+    personen.forEach((p) => {
       W.dagen.forEach((d, i) => rekenDag(p, p.dagen[d], i));
       rekenWeek(p);
     });
@@ -192,6 +195,44 @@
     W.personen = personen;
     W.akkoordVan = {};
     (W.akkoord || []).forEach((a) => { W.akkoordVan[voornaam(a.wie)] = a; });
+  }
+
+  // Klussen van die dag (werkbon, klus-uren, planning) met de tekst om in de ritten te zoeken.
+  function klussenVan(D) {
+    const uit = {}, plek = (nr) => D.plan.find((x) => x.nr && x.nr === nr) || {};
+    const voeg = (nr, tekst) => { if (nr) uit[nr] = ((uit[nr] || '') + ' ' + (tekst || '')).trim(); };
+    D.werkbonnen.forEach((w) => voeg(w.nr, w.klant + ' ' + w.adres));
+    D.uren.filter((u) => u.soort === 'Klus').forEach((u) => voeg(u.nr, u.klant + ' ' + (plek(u.nr).adres || '')));
+    D.plan.forEach((x) => voeg(x.nr, (x.klant || '') + ' ' + (x.adres || '')));
+    return uit;
+  }
+  // Is de bus (deze ritten) bij de klus geweest? null = niets om op te zoeken.
+  function busZiet(ritten, tekst) {
+    const plekken = norm(ritten.map((r) => r.van + ' ' + r.naar).join(' '));
+    const woorden = String(tekst).split(/[\s,]+/).map(norm).filter((w) => w.length >= 5 && !/^(camping|vakantiepark|recreatiepark|europarcs|landal|roompot|park|chalet|stacaravan|kavel|nederland)$/.test(w));
+    const pc = (String(tekst).match(/\b\d{4}\s?[A-Z]{2}\b/) || [])[0];
+    if (!woorden.length && !pc) return null;
+    return !!((pc && plekken.indexOf(norm(pc)) >= 0) || woorden.some((w) => plekken.indexOf(w) >= 0));
+  }
+  // Twee man op één klus in één bus: wie zelf niet bij de klus reed, krijgt de bus van de collega die er wel was.
+  function meerijden(personen) {
+    W.dagen.forEach((d) => {
+      const info = personen.map((p) => {
+        const D = p.dagen[d], k = klussenVan(D);
+        const ziet = Object.keys(k).filter((nr) => D.ritten.length && busZiet(D.ritten, k[nr]));
+        return { p, D, k, ziet };
+      });
+      info.forEach((a) => {
+        if (a.ziet.length || !Object.keys(a.k).length) return; // eigen bus was bij de klus, of geen klus
+        if (!a.D.uren.length && !a.D.werkbonnen.length && !a.D.plan.length) return;
+        const maat = info.find((b) => b !== a && b.D.ritten.length && b.ziet.some((nr) => a.k[nr]));
+        if (!maat) return;
+        const nr = maat.ziet.find((nr) => a.k[nr]);
+        a.D.eigenRitten = a.D.ritten;
+        a.D.ritten = maat.D.ritten.slice();
+        a.D.meeMet = { naam: maat.p.naam, nr: nr, kenteken: (maat.D.ritten[0] || {}).kenteken || '', thuis: maat.p.thuis };
+      });
+    });
   }
 
   function rekenDag(p, D, i) {
@@ -210,9 +251,10 @@
     if (D.ritten.length) {
       const eerste = D.ritten[0], laatste = D.ritten[D.ritten.length - 1];
       let begin = min(eerste.start), eind = min(laatste.eind || laatste.start), ww = 0;
-      if (!IN.woonwerk && p.thuis) {
-        if (eerste.van === p.thuis && min(eerste.eind) != null) { ww += min(eerste.eind) - begin; begin = min(eerste.eind); }
-        if (laatste.naar === p.thuis && D.ritten.length > 1 && min(laatste.start) != null) { ww += eind - min(laatste.start); eind = min(laatste.start); }
+      const thuis = D.meeMet ? D.meeMet.thuis : p.thuis;
+      if (!IN.woonwerk && thuis) {
+        if (eerste.van === thuis && min(eerste.eind) != null) { ww += min(eerste.eind) - begin; begin = min(eerste.eind); }
+        if (laatste.naar === thuis && D.ritten.length > 1 && min(laatste.start) != null) { ww += eind - min(laatste.start); eind = min(laatste.start); }
       }
       const span = Math.max(0, eind - begin);
       const pauze = span > IN.pauzeVanaf * 60 ? IN.pauze : 0;
@@ -250,18 +292,14 @@
       if (!alleenWerkplaats) melding('info', 'Uren geschreven maar de bus heeft niet gereden (meegereden met een collega?).');
     }
 
+    if (D.meeMet) melding('info', 'Meegereden met ' + D.meeMet.naam + ' op ' + D.meeMet.nr + ': vergeleken met de bus van ' + D.meeMet.naam + (D.meeMet.kenteken ? ' (' + D.meeMet.kenteken + ')' : '') + '.');
     // Klus-adres tegen de plekken waar de bus stond
     if (D.ritten.length) {
-      const plekken = norm(D.ritten.map((r) => r.van + ' ' + r.naar).join(' '));
-      const klussen = D.werkbonnen.map((w) => ({ nr: w.nr, tekst: w.klant + ' ' + w.adres }))
-        .concat(D.uren.filter((u) => u.soort === 'Klus').map((u) => ({ nr: u.nr, tekst: u.klant + ' ' + ((D.plan.find((x) => x.nr && x.nr === u.nr) || {}).adres || '') })));
-      const gezien = {};
-      klussen.forEach((k) => {
-        if (!k.nr || gezien[k.nr]) return; gezien[k.nr] = 1;
-        const woorden = String(k.tekst).split(/[\s,]+/).map(norm).filter((w) => w.length >= 5 && !/^(camping|vakantiepark|recreatiepark|europarcs|landal|roompot|park|chalet|stacaravan|kavel|nederland)$/.test(w));
-        const pc = (String(k.tekst).match(/\b\d{4}\s?[A-Z]{2}\b/) || [])[0];
-        const raak = (pc && plekken.indexOf(norm(pc)) >= 0) || woorden.some((w) => plekken.indexOf(w) >= 0);
-        if (woorden.length && !raak) melding('let', 'Uren op ' + k.nr + ' (' + String(k.tekst).trim().slice(0, 50) + '), maar de bus is daar niet gezien.');
+      const k = {}, plek = (nr) => D.plan.find((x) => x.nr && x.nr === nr) || {};
+      D.werkbonnen.forEach((w) => { if (w.nr && !k[w.nr]) k[w.nr] = w.klant + ' ' + w.adres; });
+      D.uren.filter((u) => u.soort === 'Klus').forEach((u) => { if (u.nr && !k[u.nr]) k[u.nr] = u.klant + ' ' + (plek(u.nr).adres || ''); });
+      Object.keys(k).forEach((nr) => {
+        if (busZiet(D.ritten, k[nr]) === false) melding('let', 'Uren op ' + nr + ' (' + String(k[nr]).trim().slice(0, 50) + '), maar de bus is daar niet gezien.');
       });
     }
 
@@ -311,7 +349,7 @@
         if (D.geschreven || D.verlofUren || D.bus) {
           inhoud = '<div class="getal">' + (D.geschreven ? getal(D.geschreven) : '–') + (D.geschreven ? ' <small>u</small>' : '') + '</div>';
           if (D.verlofUren) inhoud += '<div><span class="label verlof">' + (D.verlof.every((x) => /ziek/i.test(x.soort)) ? 'ziek ' : D.verlof.every((x) => EIGEN.test(x.soort)) ? 'ouderschap/zwanger ' : 'verlof ') + getal(D.verlofUren) + '</span></div>';
-          if (D.bus) inhoud += '<div class="klein"><span class="label bus">bus</span>' + uu(D.bus.begin) + '–' + uu(D.bus.eind) + ' · ' + getal(Math.round(D.bus.uren * 4) / 4) + ' u</div>';
+          if (D.bus) inhoud += '<div class="klein"><span class="label bus">' + (D.meeMet ? 'mee met ' + esc(String(D.meeMet.naam).split(' ')[0]) : 'bus') + '</span>' + uu(D.bus.begin) + '–' + uu(D.bus.eind) + ' · ' + getal(Math.round(D.bus.uren * 4) / 4) + ' u</div>';
         } else inhoud = '<div class="klein">' + (D.toekomst ? '' : D.werkdag ? 'niets' : '') + '</div>';
         const m = D.meldingen.filter((x) => x.niveau !== 'info').length;
         if (m) inhoud += '<div class="klein">' + m + (m === 1 ? ' punt' : ' punten') + '</div>';
@@ -404,7 +442,7 @@
         D.uren.map((u) => '<tr><td>' + esc(u.soort === 'Klus' ? u.nr + ' ' + u.klant : u.soort) + (u.opm ? '<div class="klein">' + esc(u.opm) + '</div>' : '') + '</td><td>' + esc(u.van && u.tot ? u.van + '–' + u.tot : '') + '</td><td>' + getal(u.uren) + '</td></tr>').join('') + '</table>';
     }
     if (D.ritten.length) {
-      h += '<h3>Ritten van de bus' + (D.ritten[0].kenteken ? ' (' + esc(D.ritten[0].kenteken) + ')' : '') + '</h3><table class="lijst"><tr><th>Tijd</th><th>Van → naar</th><th>Km</th></tr>' +
+      h += '<h3>Ritten van de bus' + (D.meeMet ? ' van ' + esc(D.meeMet.naam) : '') + (D.ritten[0].kenteken ? ' (' + esc(D.ritten[0].kenteken) + ')' : '') + '</h3><table class="lijst"><tr><th>Tijd</th><th>Van → naar</th><th>Km</th></tr>' +
         D.ritten.map((r) => '<tr><td>' + esc(r.start + '–' + r.eind) + '</td><td>' + esc(r.van) + ' → <b>' + esc(r.naar) + '</b>' + (r.stil ? '<div class="klein">daarna ' + esc(uu(duur(r.stil))) + ' stil</div>' : '') + '</td><td>' + (r.km ? getal(r.km) : '') + '</td></tr>').join('') + '</table>';
       if (D.bus && D.bus.woonwerk) h += '<p class="klein">Woon-werkrit (' + uu(D.bus.woonwerk) + ') telt niet mee. Aanpassen bij Instellingen.</p>';
     }
