@@ -288,7 +288,7 @@
       }
     }
     if (D.geschreven && !D.bus && p.heeftBus && D.werkdag && !D.vandaag) {
-      const alleenWerkplaats = D.uren.length && !D.werkbonnen.length && D.uren.every((x) => /werkplaats|overig/i.test(x.soort));
+      const alleenWerkplaats = D.uren.length && !D.werkbonnen.length && D.uren.every((x) => /werkplaats|opleiding|overig/i.test(x.soort));
       if (!alleenWerkplaats) melding('info', 'Uren geschreven maar de bus heeft niet gereden (meegereden met een collega?).');
     }
 

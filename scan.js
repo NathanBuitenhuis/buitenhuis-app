@@ -64,7 +64,7 @@
   /* ---------- nu syncen (de iMac op kantoor pakt het op) ---------- */
   function tekenSync(st) {
     if (!st) return;
-    let t = 'Gaat vanzelf op werkdagen om 10:00 en 15:00.';
+    let t = 'Gaat vanzelf elk uur op werkdagen.';
     if (st.gevraagd) t = 'Sync gevraagd om ' + st.gevraagd + '. ' + (st.online ? 'De iMac op kantoor pakt het binnen een minuut op.' : 'Wacht op de iMac op kantoor (staat die aan, met het sync-tabblad open?).');
     else if (st.online) t = 'De iMac op kantoor staat klaar' + (st.laatste ? ', laatste sync ' + st.laatste : '') + '.';
     else t += st.laatste ? ' Laatste sync: ' + st.laatste + '.' : '';

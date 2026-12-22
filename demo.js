@@ -254,7 +254,7 @@
       const tot = new Date(van + 'T12:00:00'); tot.setDate(tot.getDate() + 6);
       const binnen = (d) => d >= van && d <= tot.toISOString().slice(0, 10);
       const ditWeek = (() => { const d = new Date(iso(0) + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
-      return { ok: true, van: van, vandaag: iso(0), melding: melding, soorten: ['Klus', 'Werkplaats', 'Reistijd', 'Overig'], akkoord: van < ditWeek,
+      return { ok: true, van: van, vandaag: iso(0), melding: melding, soorten: ['Klus', 'Werkplaats', 'Reistijd', 'Opleiding', 'Overig'], akkoord: van < ditWeek,
         regels: uren.filter((r) => r.wie === m.naam && r.status !== 'weg' && binnen(r.datum)),
         werkbonnen: werkbonnen.filter((b) => b.wie === m.naam && binnen(b.datum)).map((b) => ({ id: b.id, datum: b.datum, uren: b.uren, nr: b.nr, wo: b.wo, klant: b.klant, begin: b.begin })) };
     }
@@ -290,6 +290,12 @@
       const aangevraagd = mijn.filter((a) => a.status === 'aangevraagd').reduce((t, a) => t + a.uren, 0);
       return { ok: true, vandaag: iso(0), melding: melding, urenPerDag: perDag, ziek: mijn.find((a) => a.status === 'ziek') || null, soorten: ['Vakantie', 'Vrije dag', 'Dokter / tandarts', 'Bijzonder verlof'], aanvragen: mijn,
         saldo: { jaar: Number(iso(0).slice(0, 4)), vorig: 12, recht: 216, opgenomen: 152, gepland: 16, over: 60, aangevraagd: aangevraagd, onbekend: false } };
+    }
+    if (req.actie === 'klantInfo') {
+      if (String(req.naam || '').toLowerCase() !== 'jansen') return { ok: true, info: null };
+      return { ok: true, info: { naam: 'Jansen', park: 'Het Lorkenbos', parkplaats: 'Otterlo', kavel: '17a', gassoort: 'Propaangas',
+        cvMerk: 'Remeha Tzerra ACE 24 C', cvSerie: '173849', cvBouwjaar: '2022', geiserMerk: '', kachelMerk: 'Truma S 3004', kachelBouwjaar: '2015',
+        chaletMerk: 'Atlas Chorus 5', chassis: '', onderdelen: [{ soort: 'geiser', oms: 'Cointra 6 liter', bouwjaar: '2019', serie: 'C6-12345', kavel: '17a' }] } };
     }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);
