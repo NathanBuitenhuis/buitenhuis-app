@@ -291,6 +291,12 @@
       return { ok: true, vandaag: iso(0), melding: melding, urenPerDag: perDag, ziek: mijn.find((a) => a.status === 'ziek') || null, soorten: ['Vakantie', 'Vrije dag', 'Dokter / tandarts', 'Bijzonder verlof'], aanvragen: mijn,
         saldo: { jaar: Number(iso(0).slice(0, 4)), vorig: 12, recht: 216, opgenomen: 152, gepland: 16, over: 60, aangevraagd: aangevraagd, onbekend: false } };
     }
+    if (req.actie === 'klantInfo') {
+      if (String(req.naam || '').toLowerCase() !== 'jansen') return { ok: true, info: null };
+      return { ok: true, info: { naam: 'Jansen', park: 'Het Lorkenbos', parkplaats: 'Otterlo', kavel: '17a', gassoort: 'Propaangas',
+        cvMerk: 'Remeha Tzerra ACE 24 C', cvSerie: '173849', cvBouwjaar: '2022', geiserMerk: '', kachelMerk: 'Truma S 3004', kachelBouwjaar: '2015',
+        chaletMerk: 'Atlas Chorus 5', chassis: '', onderdelen: [{ soort: 'geiser', oms: 'Cointra 6 liter', bouwjaar: '2019', serie: 'C6-12345', kavel: '17a' }] } };
+    }
     if (req.actie === 'werkbon') {
       const w = WO.find((x) => x.id === req.werkorder);
       if (!String(req.werk || '').trim()) return { ok: false, fout: 'Vul in wat je gedaan hebt.' };
