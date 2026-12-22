@@ -10,7 +10,7 @@
   const KORT = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
   const DAGEN = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
   const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
-  const ANDERS = { Werkplaats: 'Werkplaats', Reistijd: 'Reistijd', Overig: 'Overig' };
+  const ANDERS = { Werkplaats: 'Werkplaats', Reistijd: 'Reistijd', Opleiding: 'Opleiding', Overig: 'Overig' };
 
   let week = null;       // antwoord van de server: { van, vandaag, regels, werkbonnen }
   let van = '';          // maandag van de getoonde week

@@ -8,7 +8,7 @@
  * 1. Werkorders (open) en artikelen (wat monteurs gebruiken) -> Google Sheet van de app.
  * 2. Nieuwe boekingen uit de app -> per werkorder één voorraadboeking in Bouwmakers.
  *
- * Draait op de iMac op kantoor (geplande run 10:00/15:00 en via de knop "Nu syncen", zie scan-sync.js).
+ * Draait op de iMac op kantoor (elk uur op werkdagen en via de knop "Nu syncen", zie scan-sync.js).
  * De sync-sleutel komt uit localStorage 'bh_sync' van het Bouwmakers-tabblad; nooit tonen of loggen.
  *
  * Gebruik:  await BuitenhuisSync.run({ endpoint, syncSleutel, boeken: false, werkbonnenTerug: false })
@@ -132,9 +132,10 @@ window.BuitenhuisSync = (function () {
 
   // Verlof uit de resource planning (element_type 'leave_request'), voor de urencontrole op de pc.
   // Zes weken terug t/m vier weken vooruit; de app vervangt alles in die periode.
-  async function verlof() {
-    const van = new Date(); van.setDate(van.getDate() - 42);
-    const tot = new Date(); tot.setDate(tot.getDate() + 28);
+  // Met van/tot (Date) een andere periode, zie verlofVerder().
+  async function verlof(vanaf, tm) {
+    const van = vanaf || new Date(); if (!vanaf) van.setDate(van.getDate() - 42);
+    const tot = tm || new Date(); if (!tm) tot.setDate(tot.getDate() + 28);
     const [r, mw] = await Promise.all([
       $.ajax({ url: '/resources/get_schedule_data', type: 'post', dataType: 'json', data: { start_date: dag(van), end_date: dag(tot), only_if_needs_update: 0 } }),
       grid('employees_index'),
@@ -147,6 +148,29 @@ window.BuitenhuisSync = (function () {
       return { datum: e.start.slice(0, 10), start: e.start.slice(11, 16), eind: String(e.end || '').slice(11, 16), mwId: mwId, wie: naam[mwId] || '', soort: String(e.title || e.description || 'Verlof').trim().slice(0, 60) };
     });
     return { van: iso(van), tot: iso(tot), rijen: rijen };
+  }
+
+  // Verlof verder dan vier weken vooruit, t/m eind van het jaar (minstens een half jaar), in blokken van vier weken.
+  // Nodig voor de verlofkaart vanaf 2027: die telt gepland verlof uit de Bouwmakers-planning mee in 'nog over'.
+  // Eén keer per dag is genoeg. Lukt een blok niet, dan blijft voor die weken staan wat de app al had.
+  let verderDag = '';
+  async function verlofVerder(cfg) {
+    const vandaag = dag(new Date());
+    if (verderDag === vandaag) return null;
+    const nu = new Date(); nu.setHours(12, 0, 0, 0);
+    const eind = new Date(Math.max(new Date(nu.getFullYear(), 11, 31, 12).getTime(), nu.getTime() + 182 * 86400000));
+    let n = 0, fout = 0;
+    for (let v = new Date(nu.getFullYear(), nu.getMonth(), nu.getDate() + 29, 12); v <= eind;) {
+      const t = new Date(v.getFullYear(), v.getMonth(), v.getDate() + 27, 12);
+      try {
+        const blok = await verlof(v, t > eind ? eind : t);
+        await naarApp(cfg, Object.assign({ actie: 'controleVerlof' }, blok));
+        n += blok.rijen.length;
+      } catch (e) { fout += 1; }
+      v = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, 12);
+    }
+    if (!fout) verderDag = vandaag;
+    return { regels: n, fout: fout };
   }
 
   // Afdeling per medewerker (default_employee_group), voor het filter op de urencontrole.
@@ -381,6 +405,21 @@ window.BuitenhuisSync = (function () {
     });
   }
 
+  /* ---------- vaste interne werkorders (werk zonder klant) ----------
+   * Werkorders waarvan de omschrijving begint met "Intern <jaar>: <soort>", bijv. "Intern 2027: Werkplaats".
+   * App-uren van soort Werkplaats, Reistijd, Opleiding of Overig komen op de interne werkorder van dat jaar.
+   * Bestaat die niet, dan gaat de regel zonder werkorder op de urenstaat (zoals voorheen).
+   * Een werkbon op een interne werkorder zet hem nooit op 'Uitvoering gereed': hij blijft het hele jaar open. */
+  function internInfo(titel) {
+    const m = String(titel || '').replace(/<[^>]+>|&nbsp;/g, ' ').trim().match(/^intern\s+(\d{4})\s*[:\-\u2013]\s*([a-z]+)/i);
+    return m ? { jaar: m[1], soort: m[2].toLowerCase() } : null;
+  }
+  function internVoor(soort, datum) {
+    const hit = (laatsteWos || []).filter((w) => { const i = internInfo(w.titel); return i && i.jaar === String(datum).slice(0, 4) && i.soort === String(soort).toLowerCase(); });
+    return hit.length === 1 ? hit[0] : null; // dubbel = niet gokken
+  }
+  function isIntern(woId) { return (laatsteWos || []).some((w) => String(w.id) === String(woId) && !!internInfo(w.titel)); }
+
   async function werkbonNaarBouwmakers(wb) {
     const stappen = {};
     const doe = async (naam, f) => { try { stappen[naam] = await f(); } catch (e) { stappen[naam] = { ok: false, reden: String(e).slice(0, 150) }; } };
@@ -388,7 +427,7 @@ window.BuitenhuisSync = (function () {
     await doe('notitie', () => notitieBijWerkorder(wb));
     await doe('uren', () => urenOpUrenstaat(wb));
     // Nathan 08-12: bij elke werkbon de werkorder op 'Uitvoering gereed' (ook als de klus nog niet klaar is; dat staat in de notitie).
-    await doe('status', () => werkorderGereed(wb.wo));
+    await doe('status', () => (isIntern(wb.wo) ? { ok: true, reden: 'interne werkorder, blijft open' } : werkorderGereed(wb.wo)));
     const ok = Object.values(stappen).every((s) => s.ok);
     const melding = Object.keys(stappen).map((k) => k + ': ' + (stappen[k].ok ? 'ok' : 'FOUT') + (stappen[k].reden ? ' (' + stappen[k].reden + ')' : '')).join('; ');
     return { id: wb.id, ok: ok, melding: melding, stappen: stappen };
@@ -487,7 +526,8 @@ window.BuitenhuisSync = (function () {
       let r;
       try {
         const extra = [u.soort !== 'Klus' ? u.soort : '', u.van ? u.van + '-' + u.tot : '', u.opm].filter(Boolean).join(', ');
-        r = await regelOpUrenstaat({ bmId: u.bmId, wie: u.wie, datum: u.datum, uren: u.uren, wo: u.wo, project: u.project, merk: 'App-uren ' + u.id, notitie: extra ? '(' + extra + ')' : '' });
+        const intern = u.soort !== 'Klus' && !u.wo ? internVoor(u.soort, u.datum) : null;
+        r = await regelOpUrenstaat({ bmId: u.bmId, wie: u.wie, datum: u.datum, uren: u.uren, wo: intern ? intern.id : u.wo, project: intern ? intern.project : u.project, merk: 'App-uren ' + u.id, notitie: extra ? '(' + extra + ')' : '' });
       } catch (e) { r = { ok: false, reden: String(e).slice(0, 150) }; }
       uit.push({ id: u.id, ok: !!r.ok, melding: (r.ok ? 'ok' : 'FOUT') + (r.reden ? ' (' + r.reden + ')' : '') });
     }
@@ -503,7 +543,7 @@ window.BuitenhuisSync = (function () {
   async function planningSnel(cfg) {
     if (!laatsteWos || Date.now() - wosTijd > 30 * 60000) {
       const rows = await grid('workorders_index');
-      laatsteWos = rows.map((w) => ({ id: w.id, nr: w.document_number }));
+      laatsteWos = rows.map((w) => ({ id: w.id, nr: w.document_number, titel: (w.description || w.title || '').slice(0, 120), project: w.project_id }));
       wosTijd = Date.now();
     }
     const plan = await planning(laatsteWos);
@@ -548,6 +588,8 @@ window.BuitenhuisSync = (function () {
       const v = await verlof();
       await naarApp(cfg, Object.assign({ actie: 'controleVerlof' }, v));
       log.push(v.rijen.length + ' verlofregels naar de app');
+      const w = await verlofVerder(cfg);
+      if (w) log.push(w.regels + ' verlofregels verderop in het jaar' + (w.fout ? ', ' + w.fout + ' blokken niet gelukt' : ''));
     } catch (e) { log.push('Verlof: ' + e.message); }
     try {
       const t = await teams();
@@ -598,5 +640,5 @@ window.BuitenhuisSync = (function () {
     return log;
   }
 
-  return { run, planningSnel, planningTerug, werkorders, techniek, planning, verlof, teams, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
+  return { run, planningSnel, planningTerug, werkorders, techniek, planning, verlof, verlofVerder, internInfo, teams, artikelen, maakVoorraadboeking, werkbonnenTerug, werkbonNaarBouwmakers, urenOpUrenstaat, regelOpUrenstaat, urenTerug, isoWeek };
 })();

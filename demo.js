@@ -254,7 +254,7 @@
       const tot = new Date(van + 'T12:00:00'); tot.setDate(tot.getDate() + 6);
       const binnen = (d) => d >= van && d <= tot.toISOString().slice(0, 10);
       const ditWeek = (() => { const d = new Date(iso(0) + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
-      return { ok: true, van: van, vandaag: iso(0), melding: melding, soorten: ['Klus', 'Werkplaats', 'Reistijd', 'Overig'], akkoord: van < ditWeek,
+      return { ok: true, van: van, vandaag: iso(0), melding: melding, soorten: ['Klus', 'Werkplaats', 'Reistijd', 'Opleiding', 'Overig'], akkoord: van < ditWeek,
         regels: uren.filter((r) => r.wie === m.naam && r.status !== 'weg' && binnen(r.datum)),
         werkbonnen: werkbonnen.filter((b) => b.wie === m.naam && binnen(b.datum)).map((b) => ({ id: b.id, datum: b.datum, uren: b.uren, nr: b.nr, wo: b.wo, klant: b.klant, begin: b.begin })) };
     }

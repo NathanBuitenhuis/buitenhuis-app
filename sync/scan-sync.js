@@ -7,6 +7,7 @@
  *   BuitenhuisScanSync.wacht({ endpoint, syncSleutel }) -> blijft draaien: elke minuut kijken of iemand
  *        in de app op "Nu syncen" drukte; zo ja meteen syncen (scans, en werkbonnen als BuitenhuisSync
  *        ook in dit tabblad geladen is). Stoppen: BuitenhuisScanSync.stop()
+ *        Elk uur op werkdagen (07:00-18:00) gaat alles ook vanzelf mee; volledigMinuten: 0 = uit.
  *        Is BuitenhuisSync geladen, dan ook elke 5 minuten de planning (voor de beamer); planningMinuten: 0 = uit.
  *        Is BuitenhuisAanmaningen geladen en aanmaningen: { versturen: false|true } meegegeven, dan elke 2 minuten
  *        de herinneringen/aanmaningen (lijst maken, goedgekeurde versturen; zie aanmaningen-sync.js).
@@ -166,8 +167,10 @@
       // Herinneringen/aanmaningen (aanmaningen-sync.js): elke 2 minuten op werkdagen 07:00-18:00.
       await aanmaningCheck();
       const v = await server({ actie: 'syncVraag' });
-      if (v.nu) {
-        console.log('[scan-sync] Nu syncen gevraagd door ' + v.door);
+      const vanzelf = !v.nu && volledigAanDeBeurt();
+      if (v.nu || vanzelf) {
+        volledigLaatst = Date.now();
+        console.log(vanzelf ? '[scan-sync] Uurlijkse sync' : '[scan-sync] Nu syncen gevraagd door ' + v.door);
         if (window.BuitenhuisSync && opties.werkbonnen) {
           try { await window.BuitenhuisSync.run(Object.assign({ endpoint: opties.endpoint, syncSleutel: opties.syncSleutel }, opties.werkbonnen)); } catch (e) { console.warn('[scan-sync] werkbonnen: ' + e.message); }
         }
@@ -175,6 +178,15 @@
       }
     } catch (e) { console.warn('[scan-sync] ' + e.message); }
     finally { bezig = false; }
+  }
+  // Volledige sync (scans, werkbonnen, boekingen, uren, verlof) zonder dat iemand op de knop drukt.
+  let volledigLaatst = 0;
+  function volledigAanDeBeurt() {
+    const min = opties.volledigMinuten == null ? 60 : opties.volledigMinuten;
+    if (!min) return false;
+    const d = new Date(), t = d.getHours() * 60 + d.getMinutes();
+    if (d.getDay() === 0 || d.getDay() === 6 || t < 420 || t > 1080) return false;
+    return Date.now() - volledigLaatst >= min * 60000 - 5000;
   }
   let planningLaatst = 0;
   async function planningCheck() {

@@ -20,7 +20,7 @@
 var UREN_TAB = 'Uren';
 var UREN_KOP = ['ID', 'Tijd', 'Medewerker', 'Datum', 'Van', 'Tot', 'Pauze (min)', 'Uren', 'Werkorder ID', 'Werkorder', 'Klant', 'Soort', 'Opmerking', 'Status', 'Bouwmakers', 'Melding'];
 var UR = { id: 0, tijd: 1, wie: 2, datum: 3, van: 4, tot: 5, pauze: 6, uren: 7, woId: 8, wo: 9, klant: 10, soort: 11, opm: 12, status: 13, bm: 14, melding: 15 };
-var UREN_SOORTEN = ['Klus', 'Werkplaats', 'Reistijd', 'Overig'];
+var UREN_SOORTEN = ['Klus', 'Werkplaats', 'Reistijd', 'Opleiding', 'Overig'];
 var UREN_WACHT_MIN = 15;     // zo lang na opslaan mag de monteur nog wijzigen voordat de sync hem oppakt
 var UREN_TERUG_DAGEN = 21;   // zo ver terug mag je nog uren schrijven
 
